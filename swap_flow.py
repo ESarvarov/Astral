@@ -19,6 +19,17 @@ class Quote:
     receive: Decimal
     rate: Decimal
     fees: str
+    network_fee: str = ""
+    reference: str = ""
+
+
+@dataclass(frozen=True)
+class Settlement:
+    state: str
+    incoming_found: bool = False
+    outgoing_hash: str = ""
+    outgoing_url: str = ""
+    note: str = ""
 
 
 class SwapDraft:
@@ -37,6 +48,7 @@ class SwapDraft:
         self.quote = None
         self.address = None
         self.order = None
+        self.settlement = None
         self.paused = False
 
     def options(self, adapter):
@@ -66,7 +78,9 @@ class SwapDraft:
         if action == "menu":
             self.paused = True
             return
-        if action == "back":
+        if action == "back" and self.stage == "tx_hash":
+            self.stage = "checking"
+        elif action == "back":
             self.back()
         elif action in ("direction", "network", "amount", "address"):
             allowed = {"quote": {"direction","amount"}, "address":{"network"},
@@ -112,13 +126,26 @@ class SwapDraft:
                 self.stage = "deposit"
         elif self.stage == "verify" and action == "confirm":
             self.stage = "final"
+        elif action == "status" and self.stage in ("checking", "processing", "completed", "manual"):
+            self.refresh(adapter, owner)
+        elif action == "tx_hash" and self.stage == "checking" and not (
+            self.settlement and self.settlement.incoming_found
+        ):
+            self.stage = "tx_hash"
         elif self.stage == "deposit" and action == "sent":
             adapter.report_sent(owner, self.order)
             self.stage = "checking"
         else:
             raise ValueError("Кнопка устарела.")
 
-    def enter(self, adapter, text):
+    def refresh(self, adapter, owner):
+        settlement = adapter.order_status(owner, self.order)
+        if settlement.state not in ("checking", "processing", "completed", "manual"):
+            raise ValueError("Статус заявки сейчас недоступен.")
+        self.settlement = settlement
+        self.stage = settlement.state
+
+    def enter(self, adapter, text, owner=None):
         if self.stage == "amount":
             try:
                 amount = Decimal(text.replace(",", "."))
@@ -134,6 +161,9 @@ class SwapDraft:
                 raise ValueError("Проверьте адрес и отправьте его снова.")
             self.address = text
             self.stage = "verify"
+        elif self.stage == "tx_hash":
+            adapter.submit_tx_hash(owner, self.order, text.strip())
+            self.refresh(adapter, owner)
         else:
             raise ValueError("Выберите действие на экране Swap.")
 
@@ -147,12 +177,16 @@ class SwapDraft:
             return "Какую сумму хотите указать?", [("Сумму, которую отдаю","send"),
                    ("Сумму, которую хочу получить","receive")] + back
         if stage == "amount":
-            return "Введите сумму.", back
+            route = self.route()
+            asset = route.source if self.direction == "send" else route.target
+            return f"Введите сумму в {asset}.", back
         if stage in ("quote", "final"):
             route, quote = self.route(), self.quote
             output = (f"Отдаёте: {quote.send} {route.source}. Сеть: {route.source_network}.\n"
                       f"Получаете: {quote.receive} {route.target}. Сеть: {route.target_network}.\n"
                       f"Курс и комиссии: {quote.rate}, {quote.fees}.")
+            if quote.network_fee:
+                output += f"\nКомиссия сети: {quote.network_fee}."
             buttons = [("Изменить сумму","amount"),("Изменить направление","direction")]
             if stage == "final":
                 return f"Проверьте данные перед созданием Swap-заявки:\n{output}\nАдрес получения: {self.address}", [
@@ -171,4 +205,26 @@ class SwapDraft:
             return (f"Заявка №{number} создана.\nК отправке: {self.quote.send} {route.source}. Сеть: {route.source_network}.\n"
                     f"Адрес: {address}" + (f"\nMemo: {memo}" if memo else "")), [
                         ("Я отправил криптовалюту","sent"),("В меню","menu")]
-        return "Информация об отправке получена. Проверяем поступление.", [("В меню","menu")]
+        if stage == "tx_hash":
+            return "Отправьте TX Hash. По нему можно искать перевод. Сам хеш не подтверждает поступление.", back
+        number = self.order[0]
+        route = self.route()
+        details = self.settlement
+        buttons = [("Обновить статус", "status"), ("Мои заявки", "orders"), ("В меню", "menu")]
+        if stage == "checking":
+            if not details or not details.incoming_found:
+                buttons.insert(0, ("Отправить TX Hash", "tx_hash"))
+            return f"Проверяем поступление {self.quote.send} {route.source} по заявке №{number}. Сеть: {route.source_network}.", buttons
+        if stage == "manual":
+            return f"Заявка №{number} на ручной проверке. {details.note}", buttons
+        tx = ""
+        if details.outgoing_hash:
+            tx = f"\nХеш исходящей транзакции: {details.outgoing_hash}"
+            if details.outgoing_url:
+                tx += f"\n{details.outgoing_url}"
+        if stage == "processing":
+            return (f"Поступление по заявке №{number} подтверждено. Swap в обработке.\n"
+                    f"К получению: {self.quote.receive} {route.target}. Сеть: {route.target_network}. Адрес: {self.address}."
+                    f"{tx}\n{details.note}").strip(), buttons
+        return (f"Swap-заявка №{number} выполнена.\nОтправлено: {self.quote.send} {route.source}.\n"
+                f"Получено: {self.quote.receive} {route.target}. Сеть: {route.target_network}. Адрес: {self.address}.{tx}"), buttons

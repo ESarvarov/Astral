@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from uuid import uuid4
 
 from swap_flow import SwapDraft
+from swap_test_adapter import TestSwapAdapter
 
 import requests
 from dotenv import load_dotenv
@@ -1302,7 +1303,7 @@ def get_context_inline_keyboard(
     state = get_user_menu_state(telegram_id)
     buttons = []
     swap = context.user_data.get("swap_draft") if context else None
-    if swap and swap.paused:
+    if swap and swap.paused and is_admin(telegram_id):
         revision = context.user_data.get("swap_revision", 0)
         buttons.append([InlineKeyboardButton(BUTTON_CONTINUE_DRAFT, callback_data=f"swap:{revision}:resume")])
 
@@ -3456,17 +3457,20 @@ async def blocked_user_messages(update: Update, context: ContextTypes.DEFAULT_TY
     await reply_blocked(update)
     return BLOCKED_USER
 
-class UnconfiguredSwapAdapter:
-    def routes(self):
-        return ()
-
-
-swap_adapter = UnconfiguredSwapAdapter()
+swap_adapter = TestSwapAdapter()
 
 
 async def render_swap(update, context, note=""):
     draft = context.user_data["swap_draft"]
     text, actions = draft.screen(swap_adapter)
+    if draft.stage == "checking":
+        actions += [("Тест: подтвердить поступление", "demoin"),
+                    ("Тест: несовпадение суммы", "demomismatch")]
+    elif draft.stage == "processing":
+        actions += [("Тест: подтвердить выплату", "demoout")]
+    elif draft.stage in ("completed", "manual"):
+        actions += [("Новый тест Swap", "demonew")]
+    text = "ТЕСТОВЫЙ SWAP. Не отправляйте реальные средства.\n\n" + text
     revision = context.user_data.get("swap_revision", 0) + 1
     context.user_data["swap_revision"] = revision
     markup = InlineKeyboardMarkup([
@@ -3485,24 +3489,40 @@ async def render_swap(update, context, note=""):
 async def swap_callback(update, context):
     query = update.callback_query
     await query.answer()
-    if not await ensure_not_blocked(update):
+    if not update.effective_user or not is_admin(update.effective_user.id) or not await ensure_not_blocked(update):
         return CHOOSING
     draft = context.user_data.get("swap_draft")
     _, revision, action = query.data.split(":", 2)
     if not draft or revision != str(context.user_data.get("swap_revision")):
         return CHOOSING
+    if action == "orders" and draft.order:
+        return await swap_order_overview(update, context, draft)
     if action == "resume":
         draft.paused = False
+        if draft.stage in ("checking", "processing", "completed", "manual"):
+            draft.refresh(swap_adapter, update.effective_user.id)
         return await render_swap(update, context)
     if draft.paused:
         return CHOOSING
     try:
+        if action == "demonew" and draft.stage in ("completed", "manual"):
+            context.user_data["swap_draft"] = SwapDraft()
+            return await render_swap(update, context)
+        if action in ("demoin", "demomismatch", "demoout"):
+            swap_adapter.simulate(update.effective_user.id, draft.order, draft.stage, action)
+            draft.refresh(swap_adapter, update.effective_user.id)
+            return await render_swap(update, context)
         note = draft.select(swap_adapter, action, update.effective_user.id)
     except ValueError as error:
         return await render_swap(update, context, str(error))
     if draft.paused:
         return await show_menu(update, context)
     return await render_swap(update, context, note or "")
+
+
+async def swap_order_overview(update, context, draft):
+    draft.refresh(swap_adapter, update.effective_user.id)
+    return await render_swap(update, context, "Мои заявки")
 
 
 async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -3531,7 +3551,7 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         return await sell_start(update, context)
 
     if text in (BUTTON_SWAP, "Swap"):
-        if not swap_adapter.routes():
+        if not update.effective_user or not is_admin(update.effective_user.id) or not swap_adapter.routes():
             await update.message.reply_text("Сейчас нет доступных направлений для Swap.")
             return CHOOSING
         draft = context.user_data.setdefault("swap_draft", SwapDraft())
@@ -3609,9 +3629,9 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         return CHOOSING
 
     swap = context.user_data.get("swap_draft")
-    if swap and not swap.paused and swap.stage in ("amount", "address"):
+    if swap and not swap.paused and swap.stage in ("amount", "address", "tx_hash") and is_admin(update.effective_user.id):
         try:
-            swap.enter(swap_adapter, text)
+            swap.enter(swap_adapter, text, update.effective_user.id)
         except ValueError as error:
             return await render_swap(update, context, str(error))
         return await render_swap(update, context)
@@ -4711,7 +4731,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         else:
             routes = [route for route in swap_adapter.routes()
                       if route.source == from_currency and route.target == to_currency]
-            if not routes:
+            if not is_admin(uid) or not routes:
                 await query.edit_message_text("Прежнее направление Swap сейчас недоступно.")
                 return CHOOSING
             draft = SwapDraft()
