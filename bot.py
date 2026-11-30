@@ -196,10 +196,10 @@ COIN_IDS = {
 }
 
 # --- Основные кнопки меню (сокращенные) ---
-BUTTON_BUY = "Купить криптовалюту"
-BUTTON_SELL = "Продать криптовалюту"
-BUTTON_SWAP = "Swap криптовалюты"
-LEGACY_BUTTON_SWAP = "Swap"
+BUTTON_BUY = "Купить"
+BUTTON_SELL = "Продать"
+BUTTON_SWAP = "Swap"
+LEGACY_BUTTON_SWAP = "Swap криптовалюты"
 BUTTON_AML = "AML проверка"
 BUTTON_WALLET = "Ваш кошелёк"
 BUTTON_CABINET = "Личный кабинет"
@@ -3173,10 +3173,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         return BLOCKED_USER
 
     miniapp_url = get_miniapp_url()
-    welcome_text = (
-        "Привет! Это <b>Astral</b>.\n"
-        "Здесь можно рассчитать обмен, посмотреть свои заявки или написать нам."
-    )
+    welcome_text = "В приложении удобнее" + ("\n⬇️" if miniapp_url else "")
 
     if miniapp_url:
         keyboard = InlineKeyboardMarkup([
@@ -3187,7 +3184,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     await update.message.reply_text(
         welcome_text,
-        parse_mode="HTML",
         reply_markup=keyboard
     )
     
@@ -3544,13 +3540,13 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
     # 👇 Реальные сценарии для кнопок
         # --- Главное меню по ТЗ Часть 1 ---
 
-    if text in (BUTTON_BUY, "Купить"):
+    if text in (BUTTON_BUY, "Купить криптовалюту"):
         return await buy_start(update, context)
 
-    if text in (BUTTON_SELL, "Продать"):
+    if text in (BUTTON_SELL, "Продать криптовалюту"):
         return await sell_start(update, context)
 
-    if text in (BUTTON_SWAP, "Swap"):
+    if text in (BUTTON_SWAP, "Swap криптовалюты"):
         if not update.effective_user or not is_admin(update.effective_user.id) or not swap_adapter.routes():
             await update.message.reply_text("Сейчас нет доступных направлений для Swap.")
             return CHOOSING
@@ -5546,7 +5542,7 @@ def main() -> None:
             ],
             SWAP_ROUTE_SELECTION: [
                 CallbackQueryHandler(swap_route_callback, pattern=r"^swap_route:"),
-                MessageHandler(filters.Regex(f"^{re.escape(BUTTON_SWAP)}$"), swap_start),
+                MessageHandler(filters.Regex(f"^(?:{re.escape(BUTTON_SWAP)}|{re.escape(LEGACY_BUTTON_SWAP)})$"), swap_start),
                 MessageHandler(filters.Regex(f"^{re.escape(BUTTON_BACK_TO_MENU)}$"), show_menu),
             ],
             ORDER_STATUS_WAIT: [
