@@ -3155,6 +3155,15 @@ async def notify_admins_user_media(
 
 # --- Пользовательские хендлеры ---
 
+async def animate_miniapp_arrow(message, keyboard):
+    for arrow in ("↓", "⬇️"):
+        await asyncio.sleep(1.2)
+        try:
+            await message.edit_text(f"{arrow} В приложении удобнее", reply_markup=keyboard)
+        except TelegramError:
+            return
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.effective_user or not update.message:
         return ConversationHandler.END
@@ -3173,7 +3182,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         return BLOCKED_USER
 
     miniapp_url = get_miniapp_url()
-    welcome_text = "В приложении удобнее" + ("\n⬇️" if miniapp_url else "")
+    welcome_text = "⬇️ В приложении удобнее" if miniapp_url else "В приложении удобнее"
 
     if miniapp_url:
         keyboard = InlineKeyboardMarkup([
@@ -3182,10 +3191,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     else:
         keyboard = None
 
-    await update.message.reply_text(
-        welcome_text,
-        reply_markup=keyboard
-    )
+    welcome = await update.message.reply_text(welcome_text, reply_markup=keyboard)
+    if keyboard:
+        context.application.create_task(animate_miniapp_arrow(welcome, keyboard), update=update)
     
     inline_kb = get_context_inline_keyboard(user_id, context)
     menu_text = "👇 Выберите действие:"
@@ -4663,22 +4671,64 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
         return await sell_show_final_confirm(update, context, query)
     
+    if data == "ctx:collapse_active":
+        key = (chat_id, query.message.message_id)
+        shown = context.user_data.get("active_order_messages", {})
+        if key not in shown:
+            await query.edit_message_reply_markup(reply_markup=None)
+            return CHOOSING
+        remaining = []
+        for message_id in shown[key]:
+            try:
+                await context.bot.delete_message(chat_id, message_id)
+            except BadRequest as error:
+                if "message to delete not found" not in str(error).lower():
+                    remaining.append(message_id)
+            except TelegramError:
+                remaining.append(message_id)
+        if remaining:
+            shown[key] = remaining
+            await context.bot.send_message(chat_id, "Не удалось свернуть весь список. Попробуйте ещё раз.")
+        else:
+            shown.pop(key, None)
+            await query.edit_message_text(
+                "🗂 Активные заявки свёрнуты.",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                    "Активные заявки", callback_data="ctx:active_orders",
+                )]]),
+            )
+        return CHOOSING
+
     if data == "ctx:active_orders":
         expire_overdue_sell_orders()
-        rows = get_user_orders(uid, limit=20)
-        lines = ["🗂 Ваши активные заявки:"]
+        rows = [r for r in get_user_orders(uid, limit=-1) if r[7] in ACTIVE_ORDER_STATUSES]
+        if not rows:
+            await query.edit_message_text("🗂 Ваши активные заявки:\nНет активных заявок.")
+            return CHOOSING
+        key = (chat_id, query.message.message_id)
+        shown = context.user_data.setdefault("active_order_messages", {})
+        if shown.get(key):
+            return CHOOSING
+        await query.edit_message_text(
+            "🗂 Ваши активные заявки:",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                "Свернуть все активные заявки", callback_data="ctx:collapse_active",
+            )]]),
+        )
+        messages = shown.setdefault(key, [])
+        lines = []
         for r in rows:
-            if r[7] in ACTIVE_ORDER_STATUSES:
-                rem = get_order_remaining_minutes(r[0])
-                timer_str = f" (осталось ~{rem} мин.)" if rem is not None else ""
-                lines.append(
-                    f"\n#{r[0]} | {r[7]}{timer_str}\n"
-                    f"{r[3]} {r[1]} → {r[5]:.6f} {r[2]}"
-                )
-        if len(lines) == 1:
-            lines.append("Нет активных заявок.")
-        await query.edit_message_text("\n".join(lines))
-        return None
+            rem = get_order_remaining_minutes(r[0])
+            timer_str = f" (осталось ~{rem} мин.)" if rem is not None else ""
+            lines.append(f"#{r[0]} | {r[7]}{timer_str}\n{r[3]} {r[1]} → {r[5]:.6f} {r[2]}")
+            if len(lines) == 20:
+                sent = await context.bot.send_message(chat_id, "\n\n".join(lines))
+                messages.append(sent.message_id)
+                lines.clear()
+        if lines:
+            sent = await context.bot.send_message(chat_id, "\n\n".join(lines))
+            messages.append(sent.message_id)
+        return CHOOSING
 
     if data.startswith("ctx:open_order:"):
         oid = int(data.split(":")[-1])
