@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -6,10 +7,13 @@ import threading
 import time
 import asyncio
 from functools import partial
+from html import escape
 from datetime import datetime, timezone
 from datetime import timedelta
 from typing import Dict, List, Optional, Set, Tuple
 from uuid import uuid4
+
+from swap_flow import SwapDraft
 
 import requests
 from dotenv import load_dotenv
@@ -191,8 +195,8 @@ COIN_IDS = {
 }
 
 # --- Основные кнопки меню (сокращенные) ---
-BUTTON_BUY = "Купить"
-BUTTON_SELL = "Продать"
+BUTTON_BUY = "Купить криптовалюту"
+BUTTON_SELL = "Продать криптовалюту"
 BUTTON_SWAP = "Swap криптовалюты"
 LEGACY_BUTTON_SWAP = "Swap"
 BUTTON_AML = "AML проверка"
@@ -716,8 +720,11 @@ def is_sell_order_expired(order_id: int) -> bool:
     try:
         exp_dt = datetime.fromisoformat(row[0])
         if datetime.now(timezone.utc) > exp_dt:
-            update_order_status(order_id, STATUS_EXPIRED)
-            return True
+            with get_conn() as conn:
+                return conn.execute(
+                    "UPDATE orders SET status=?, updated_at=? WHERE id=? AND order_type='sell' AND status=?",
+                    (STATUS_EXPIRED, datetime.now(timezone.utc).isoformat(), order_id, STATUS_PENDING),
+                ).rowcount == 1
     except ValueError:
         pass
     return False
@@ -1168,6 +1175,23 @@ def update_order_status(order_id: int, new_status: str) -> bool:
         return cur.rowcount > 0
 
 
+def submit_pending_order(
+    order_id: int, owner_id: int, order_type: str, *, receipt: Optional[str] = None
+) -> bool:
+    status = STATUS_RECEIPT_UPLOADED if order_type == "buy" else STATUS_SELL_CHECKING
+    now = datetime.now(timezone.utc).isoformat()
+    with get_conn() as conn:
+        return conn.execute(
+            """
+            UPDATE orders
+            SET status = ?, updated_at = ?, receipt_file_id = COALESCE(?, receipt_file_id)
+            WHERE id = ? AND telegram_id = ? AND order_type = ? AND status = ?
+              AND (order_type != 'sell' OR expires_at IS NULL OR julianday(expires_at) >= julianday(?))
+            """,
+            (status, now, receipt, order_id, owner_id, order_type, STATUS_PENDING, now),
+        ).rowcount == 1
+
+
 def list_purchase_orders(limit: int = 20) -> List[Tuple]:
     with get_conn() as conn:
         cur = conn.cursor()
@@ -1277,6 +1301,10 @@ def get_context_inline_keyboard(
 ) -> Optional[InlineKeyboardMarkup]:
     state = get_user_menu_state(telegram_id)
     buttons = []
+    swap = context.user_data.get("swap_draft") if context else None
+    if swap and swap.paused:
+        revision = context.user_data.get("swap_revision", 0)
+        buttons.append([InlineKeyboardButton(BUTTON_CONTINUE_DRAFT, callback_data=f"swap:{revision}:resume")])
 
     if context and context.user_data.get("buy_draft"):
         buttons.append(
@@ -1307,7 +1335,9 @@ def get_context_inline_keyboard(
         )
 
     if state["has_completed_orders"]:
-        buttons.append([InlineKeyboardButton(BUTTON_REPEAT, callback_data="ctx:repeat")])
+        has_local_draft = bool(context and (context.user_data.get("buy_draft") or context.user_data.get("sell_draft")))
+        if not state["has_draft"] and not has_local_draft and not swap and not state["active_orders_count"]:
+            buttons.append([InlineKeyboardButton(BUTTON_REPEAT, callback_data="ctx:repeat")])
 
         if state["completed_orders_count"] > 10:
             buttons.append(
@@ -1400,7 +1430,7 @@ async def buy_paid_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         
     order_id = int(data.split(":")[1])
     row = get_order_by_id(order_id)
-    if not row:
+    if not row or not update.effective_user or row[1] != update.effective_user.id:
         await query.edit_message_text("Заявка не найдена.")
         return CHOOSING
         
@@ -1425,7 +1455,6 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     # Нажали "В меню" — НЕ удаляем buy_draft, чтобы в меню появилась кнопка "Продолжить обмен"
     if update.message.text == BUTTON_BACK_TO_MENU:
-        context.user_data.pop("buy_last_state", None)
         return await show_menu(update, context, preface="Покупка приостановлена. Черновик сохранён.\n")
 
     current_state = context.user_data.get("buy_last_state")
@@ -1442,7 +1471,6 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             )
             return BUY_CURRENCY
 
-        context.user_data.pop("buy_last_state", None)
         return await show_menu(update, context, preface="Возврат в меню. Черновик сохранён.\n")
 
     if current_state == BUY_NETWORK:
@@ -1547,6 +1575,10 @@ async def buy_upload_receipt_callback(update: Update, context: ContextTypes.DEFA
     await query.answer()
     
     order_id = int(query.data.split(":")[1])
+    row = get_order_by_id(order_id)
+    if not row or not update.effective_user or row[1] != update.effective_user.id:
+        await query.edit_message_text("Заявка не найдена.")
+        return CHOOSING
     context.user_data["buy_receipt_order_id"] = order_id
     
     await query.edit_message_text(
@@ -1794,6 +1826,12 @@ async def buy_receipt_upload(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await update.message.reply_text("Ошибка: заявка не найдена. Начните заново.")
         return CHOOSING
 
+    row = get_order_by_id(order_id)
+    if not row or not update.effective_user or row[1] != update.effective_user.id:
+        context.user_data.pop("buy_receipt_order_id", None)
+        await update.message.reply_text("Заявка не найдена.")
+        return CHOOSING
+
     file_id = None
     if update.message.photo:
         file_id = update.message.photo[-1].file_id
@@ -1805,8 +1843,10 @@ async def buy_receipt_upload(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return BUY_RECEIPT_UPLOAD
 
     # Сохраняем file_id в БД и меняем статус
-    update_order_receipt(order_id, file_id)
-    update_order_status(order_id, STATUS_RECEIPT_UPLOADED)
+    if not submit_pending_order(order_id, update.effective_user.id, "buy", receipt=file_id):
+        context.user_data.pop("buy_receipt_order_id", None)
+        await update.message.reply_text("Заявка больше не ожидает чек. Откройте её для проверки статуса.")
+        return CHOOSING
 
     # Берём дополнительные поля (network, payment_method) для уведомления админов
     network = None
@@ -1872,14 +1912,15 @@ def buy_navigation_keyboard() -> ReplyKeyboardMarkup:
     )
 
 async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if not update.message or not update.effective_user:
+    message = update.effective_message
+    if not message or not update.effective_user:
         return CHOOSING
 
     # Сохраняем черновик
     context.user_data["buy_draft"] = {"step": "currency"}
     
     # Меняем нижнюю клавиатуру на "Назад" и "В меню"
-    await update.message.reply_text(
+    await message.reply_text(
         "Начинаем покупку...",
         reply_markup=buy_navigation_keyboard()
     )
@@ -1889,7 +1930,7 @@ async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         keyboard.append([InlineKeyboardButton(crypto, callback_data=f"buy_cur:{crypto}")])
     
     # Убираем "В меню" из inline-кнопок, так как теперь есть нижняя кнопка
-    await update.message.reply_text(
+    await message.reply_text(
         "Какую криптовалюту хотите купить? Выберите вариант из списка.",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
@@ -2012,7 +2053,8 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     text = update.message.text.strip().replace(",", ".")
     try:
         amount = float(text)
-        if amount <= 0: raise ValueError
+        if not math.isfinite(amount) or amount <= 0:
+            raise ValueError
     except ValueError:
         await update.message.reply_text("Введите корректную положительную сумму (например, 5000 или 10.5).")
         return BUY_AMOUNT_INPUT
@@ -2025,7 +2067,9 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     try:
         rates = get_effective_exchange_rates()
         # rate = сколько RUB за 1 единицу крипты
-        rub_per_crypto = rates[crypto] / rates["RUB"] 
+        rub_per_crypto = rates[crypto] / rates["RUB"]
+        if not math.isfinite(rub_per_crypto) or rub_per_crypto <= 0:
+            raise ValueError("Invalid exchange rate")
     except Exception:
         await update.message.reply_text("Не удалось получить курс. Попробуйте позже.")
         context.user_data["buy_last_state"] = BUY_AMOUNT_INPUT
@@ -2038,6 +2082,10 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         receive_amount = amount
         pay_amount = receive_amount * rub_per_crypto
         
+    if not all(math.isfinite(value) and value > 0 for value in (pay_amount, receive_amount)):
+        await update.message.reply_text("Не удалось рассчитать эту сумму. Введите другую сумму.")
+        return BUY_AMOUNT_INPUT
+
     draft["pay_amount"] = pay_amount
     draft["receive_amount"] = receive_amount
     draft["rate"] = rub_per_crypto
@@ -2106,6 +2154,12 @@ async def buy_wallet_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     
     # Экран 7: Подтверждение адреса
     draft = context.user_data["buy_draft"]
+    await show_buy_wallet_confirmation(update.message.reply_text, draft)
+    context.user_data["buy_last_state"] = BUY_WALLET_INPUT
+    return BUY_WALLET_CONFIRM
+
+async def show_buy_wallet_confirmation(send, draft):
+    wallet = draft["wallet"]
     keyboard = [
         [InlineKeyboardButton("Подтвердить адрес", callback_data="buy_wallet:confirm")],
         [InlineKeyboardButton("Изменить адрес", callback_data="buy_wallet:change")],
@@ -2116,12 +2170,11 @@ async def buy_wallet_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         f"Проверьте адрес получения:\n\n"
         f"Криптовалюта: <b>{draft['currency']}</b>\n"
         f"Сеть: <b>{draft['network']}</b>\n"
-        f"Адрес: <code>{wallet}</code>\n\n"
+        f"Адрес: <code>{escape(wallet)}</code>\n\n"
         f"Убедитесь, что адрес верен и принимает переводы в выбранной сети."
     )
-    await update.message.reply_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
-    context.user_data["buy_last_state"] = BUY_WALLET_INPUT
-    return BUY_WALLET_CONFIRM
+    await send(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+
 
 async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
@@ -2155,12 +2208,17 @@ async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
             f"Способ оплаты: <b>{draft['payment_method']}</b>\n"
             f"Получение: <b>{draft['receive_amount']:.6f} {draft['currency']}</b>\n"
             f"Сеть получения: <b>{draft['network']}</b>\n"
-            f"Адрес получения: <code>{draft['wallet']}</code>\n\n"
+            f"Адрес получения: <code>{escape(draft['wallet'])}</code>\n\n"
             f"Подтвердите условия и создание заявки."
         )
         await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
         context.user_data["buy_last_state"] = BUY_WALLET_CONFIRM
         return BUY_FINAL_CONFIRM
+
+def get_buy_payment_details(payment_method: str) -> Optional[str]:
+    """Return payment instructions from an integrated provider, when available."""
+    return None
+
 
 async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
@@ -2169,7 +2227,20 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if query.data == "buy_menu":
         return await show_menu(update, context)
         
-    draft = context.user_data["buy_draft"]
+    draft = context.user_data.get("buy_draft")
+    if not draft:
+        return await show_menu(update, context)
+    if query.data == "buy_final:change_payment":
+        return await buy_choose_payment(update, context, query)
+    details = get_buy_payment_details(draft["payment_method"])
+    if not details:
+        await query.edit_message_text(
+            "Ошибка: реквизиты для оплаты не выдались. Выберите другой способ оплаты",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("Изменить метод оплаты", callback_data="buy_final:change_payment"),
+            ]]),
+        )
+        return BUY_FINAL_CONFIRM
     user_id = update.effective_user.id
     
     # Создаем заявку в БД
@@ -2186,6 +2257,9 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         payment_method=draft["payment_method"]
     )
     
+    context.user_data.pop("buy_draft", None)
+    context.user_data.pop("buy_last_state", None)
+
     # Экран 9: Оплата заявки
     keyboard = [
         [InlineKeyboardButton("Я оплатил", callback_data=f"buy_paid:{order_id}")],
@@ -2196,12 +2270,11 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         f"Заявка <b>#{order_id}</b> создана. Статус: <b>{STATUS_PENDING}</b>.\n\n"
         f"К оплате: <b>{draft['pay_amount']:.2f} RUB</b>\n"
         f"Способ: {draft['payment_method']}\n"
-        f"Реквизиты: <i>(здесь будут реквизиты, которые выдаст админ)</i>\n\n"
+        f"Реквизиты: {escape(details)}\n\n"
         f"После оплаты нажмите «Я оплатил».",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
-    context.user_data.pop("buy_draft", None) # Очищаем черновик
     return BUY_PAYMENT_WAIT
 
 def _sell_calculate(crypto: str, mode: str, amount: float) -> Tuple[float, float, float, float]:
@@ -2211,6 +2284,8 @@ def _sell_calculate(crypto: str, mode: str, amount: float) -> Tuple[float, float
     commission = float(settings.get("commission_percent", 1.0))
     raw_rate = rates[crypto] / rates["RUB"]
     effective_rate = raw_rate * (1.0 - commission / 100.0)
+    if not 0 <= commission < 100 or not math.isfinite(effective_rate) or effective_rate <= 0:
+        raise ValueError("Invalid sale exchange rate")
 
     if mode == "crypto":
         crypto_amount = amount
@@ -2224,13 +2299,14 @@ def _sell_calculate(crypto: str, mode: str, amount: float) -> Tuple[float, float
 
 # --- ЭКРАН 1: Выбор криптовалюты ---
 async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if not update.message or not update.effective_user:
+    message = update.effective_message
+    if not message or not update.effective_user:
         return CHOOSING
     if not await ensure_not_blocked(update):
         return CHOOSING
 
     if not ALLOWED_SELL_CRYPTO:
-        await update.message.reply_text(
+        await message.reply_text(
             "Сейчас нет доступных криптовалют для продажи.",
             reply_markup=main_menu_keyboard(update.effective_user.id),
         )
@@ -2239,7 +2315,7 @@ async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["sell_draft"] = {"step": "currency"}
     context.user_data.pop("sell_last_state", None)
 
-    await update.message.reply_text(
+    await message.reply_text(
         "Начинаем продажу криптовалюты...",
         reply_markup=buy_navigation_keyboard(),
     )
@@ -2250,7 +2326,7 @@ async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     ]
     keyboard.append([InlineKeyboardButton("В меню", callback_data="sell_menu")])
 
-    await update.message.reply_text(
+    await message.reply_text(
         "Какую криптовалюту хотите продать? Выберите вариант из списка.",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
@@ -2265,7 +2341,6 @@ async def sell_currency_selected(update: Update, context: ContextTypes.DEFAULT_T
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     crypto = query.data.split(":", 1)[1]
@@ -2308,7 +2383,6 @@ async def sell_network_selected(update: Update, context: ContextTypes.DEFAULT_TY
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     network = query.data.split(":", 1)[1]
@@ -2350,7 +2424,6 @@ async def sell_payment_selected(update: Update, context: ContextTypes.DEFAULT_TY
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     code = query.data.split(":", 1)[1]
@@ -2413,7 +2486,6 @@ async def sell_amount_mode_selected(update: Update, context: ContextTypes.DEFAUL
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     mode = query.data.split(":", 1)[1]
@@ -2437,7 +2509,7 @@ async def sell_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     text = update.message.text.strip().replace(",", ".")
     try:
         amount = float(text)
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             raise ValueError
     except ValueError:
         await update.message.reply_text(
@@ -2458,6 +2530,9 @@ async def sell_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return SELL_AMOUNT_INPUT
 
     settings = get_settings()
+    if not all(math.isfinite(value) and value > 0 for value in (crypto_amount, payout_rub)):
+        await update.message.reply_text("Не удалось рассчитать эту сумму. Введите другую сумму.")
+        return SELL_AMOUNT_INPUT
     if payout_rub < float(settings.get("min_amount_withdraw_rub", 500.0)):
         await update.message.reply_text(
             f"Сумма выплаты ({payout_rub:.2f} RUB) меньше минимальной "
@@ -2518,7 +2593,6 @@ async def sell_rate_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     action = query.data.split(":", 1)[1]
@@ -2561,22 +2635,26 @@ async def sell_card_input(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     context.user_data["sell_last_state"] = SELL_CARD_INPUT
 
     # --- ЭКРАН 7: Подтверждение реквизитов ---
+    await show_sell_card_confirmation(update.message.reply_text, card_details)
+    return SELL_CARD_CONFIRM
+
+
+# --- ЭКРАН 7: Подтверждение реквизитов ---
+async def show_sell_card_confirmation(send, card_details):
     keyboard = [
         [InlineKeyboardButton("Подтвердить реквизиты", callback_data="sell_card:confirm")],
         [InlineKeyboardButton("Изменить реквизиты", callback_data="sell_card:change")],
         [InlineKeyboardButton("В меню", callback_data="sell_menu")],
     ]
-    await update.message.reply_text(
+    await send(
         f"Проверьте реквизиты для выплаты:\n"
-        f"<code>{card_details}</code>\n\n"
+        f"<code>{escape(card_details)}</code>\n\n"
         f"Подтвердите, что данные указаны верно.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
-    return SELL_CARD_CONFIRM
 
 
-# --- ЭКРАН 7: Подтверждение реквизитов ---
 async def sell_card_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     if not query or not query.data:
@@ -2584,7 +2662,6 @@ async def sell_card_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     action = query.data.split(":", 1)[1]
@@ -2653,7 +2730,6 @@ async def sell_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     await query.answer()
 
     if query.data == "sell_menu":
-        context.user_data.pop("sell_draft", None)
         return await show_menu(update, context)
 
     action = query.data.split(":", 1)[1]
@@ -2701,6 +2777,9 @@ async def sell_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         network=network,
         payment_method=draft["payment_method"],
     )
+    context.user_data.pop("sell_draft", None)
+    context.user_data.pop("sell_last_state", None)
+    context.user_data["sell_active_order_id"] = order_id
     set_order_expiry(order_id, minutes=60)
 
     # --- ЭКРАН 9: Реквизиты для отправки криптовалюты ---
@@ -2722,8 +2801,6 @@ async def sell_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
-    context.user_data.pop("sell_draft", None)
-    context.user_data["sell_active_order_id"] = order_id
     return SELL_DEPOSIT_WAIT
 
 
@@ -2738,20 +2815,23 @@ async def sell_sent_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return await show_menu(update, context)
 
     order_id = int(query.data.split(":", 1)[1])
-    if is_sell_order_expired(order_id):
+    row = get_order_by_id(order_id)
+    if not row or not update.effective_user or row[1] != update.effective_user.id or row[3] != "RUB":
+        await query.edit_message_text("Заявка не найдена.")
+        return CHOOSING
+    if row[8] == STATUS_EXPIRED or (row[8] == STATUS_PENDING and is_sell_order_expired(order_id)):
         await query.edit_message_text(
-            f"Срок отправки (60 минут) по заявке <b>#{order_id}</b> истёк. Статус заявки: <b>{STATUS_EXPIRED}</b>.",
-            parse_mode="HTML",
+            f"Срок отправки по заявке №{order_id} истёк. Статус: {STATUS_EXPIRED}."
         )
         return CHOOSING
-
-    row = get_order_by_id(order_id)
-    if not row:
-        await query.edit_message_text("Заявка не найдена.")
+    if row[8] != STATUS_PENDING:
+        await query.edit_message_text(f"Заявка №{order_id}. Статус: {row[8]}.")
         return CHOOSING
 
     # row: (0:id, 1:telegram_id, 2:from_currency, 3:to_currency, 4:amount, 5:rate, 6:total, 7:wallet_address, ...)
-    update_order_status(order_id, STATUS_SELL_CHECKING)
+    if not submit_pending_order(order_id, update.effective_user.id, "sell"):
+        await query.edit_message_text("Заявка больше не ожидает перевод. Откройте её для проверки статуса.")
+        return CHOOSING
 
     with get_conn() as conn:
         cur = conn.cursor()
@@ -2869,7 +2949,6 @@ async def sell_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         return CHOOSING
 
     if update.message.text == BUTTON_BACK_TO_MENU:
-        context.user_data.pop("sell_last_state", None)
         return await show_menu(update, context, preface="Продажа приостановлена.\n")
 
     last_state = context.user_data.get("sell_last_state")
@@ -3377,6 +3456,55 @@ async def blocked_user_messages(update: Update, context: ContextTypes.DEFAULT_TY
     await reply_blocked(update)
     return BLOCKED_USER
 
+class UnconfiguredSwapAdapter:
+    def routes(self):
+        return ()
+
+
+swap_adapter = UnconfiguredSwapAdapter()
+
+
+async def render_swap(update, context, note=""):
+    draft = context.user_data["swap_draft"]
+    text, actions = draft.screen(swap_adapter)
+    revision = context.user_data.get("swap_revision", 0) + 1
+    context.user_data["swap_revision"] = revision
+    markup = InlineKeyboardMarkup([
+        [InlineKeyboardButton(label, callback_data=f"swap:{revision}:{action}")]
+        for label, action in actions
+    ])
+    if note:
+        text = f"{note}\n\n{text}"
+    if update.callback_query:
+        await update.callback_query.edit_message_text(text, reply_markup=markup)
+    else:
+        await update.message.reply_text(text, reply_markup=markup)
+    return CHOOSING
+
+
+async def swap_callback(update, context):
+    query = update.callback_query
+    await query.answer()
+    if not await ensure_not_blocked(update):
+        return CHOOSING
+    draft = context.user_data.get("swap_draft")
+    _, revision, action = query.data.split(":", 2)
+    if not draft or revision != str(context.user_data.get("swap_revision")):
+        return CHOOSING
+    if action == "resume":
+        draft.paused = False
+        return await render_swap(update, context)
+    if draft.paused:
+        return CHOOSING
+    try:
+        note = draft.select(swap_adapter, action, update.effective_user.id)
+    except ValueError as error:
+        return await render_swap(update, context, str(error))
+    if draft.paused:
+        return await show_menu(update, context)
+    return await render_swap(update, context, note or "")
+
+
 async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.message.text:
         return CHOOSING
@@ -3386,67 +3514,29 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     text = update.message.text.strip()
 
-    if text == BUTTON_BACK_TO_MAIN:
-        # Принудительно отправляем главное меню
-        await update.message.reply_text(
-            "👇 Основное меню:",
-            reply_markup=main_menu_keyboard(update.effective_user.id)
-        )
+    if text in ("Пополнить", "Вывод средств"):
+        await update.message.reply_text("Действие пока недоступно.")
         return CHOOSING
-    
-    if text in (BUTTON_SWAP, LEGACY_BUTTON_SWAP):
-        return await swap_start(update, context)
 
-    if (context.user_data.get("from_currency") and 
-        context.user_data.get("to_currency") and 
-        "amount" not in context.user_data and
-        text not in (BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_CANCEL)):
-        try:
-            amount = float(text.replace(",", "."))
-            if amount <= 0:
-                raise ValueError
-        except ValueError:
-            await update.message.reply_text("Введите корректную положительную сумму (например, 0.5).")
-            return CHOOSING
-            
-        from_currency = context.user_data["from_currency"]
-        to_currency = context.user_data["to_currency"]
-        if is_crypto_swap(from_currency, to_currency):
-            return await reject_legacy_crypto_swap(update, context)
-
-        try:
-            rates_ref = get_effective_exchange_rates()
-            rate = rates_ref[from_currency] / rates_ref[to_currency]
-            total = amount * rate
-        except Exception as exc:
-            await update.message.reply_text("Не удалось получить курс. Попробуйте позже.")
-            return CHOOSING
-            
-        context.user_data["amount"] = amount
-        context.user_data["rate"] = rate
-        context.user_data["total"] = total
-        
-        mode = _exchange_mode_from_context(context)
-        context.user_data["exchange_step"] = "wallet"
-        await update.message.reply_text(
-            f"Курс: 1 {from_currency} = {rate:.8f} {to_currency}\n"
-            f"Итоговая сумма: {total:.8f} {to_currency}\n"
-            f"{prompt_exchange_wallet(mode, to_currency)}",
-            reply_markup=exchange_step_keyboard(),
-        )
-        return WALLET
-
-    if text in (BUTTON_BACK, BUTTON_BACK_TO_MENU) or text == "🏠 Главное меню":
+    if text in (BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню"):
         return await show_menu(update, context)
     
     # 👇 Реальные сценарии для кнопок
         # --- Главное меню по ТЗ Часть 1 ---
 
-    if text == BUTTON_BUY:
+    if text in (BUTTON_BUY, "Купить"):
         return await buy_start(update, context)
 
-    if text == BUTTON_SELL:
+    if text in (BUTTON_SELL, "Продать"):
         return await sell_start(update, context)
+
+    if text in (BUTTON_SWAP, "Swap"):
+        if not swap_adapter.routes():
+            await update.message.reply_text("Сейчас нет доступных направлений для Swap.")
+            return CHOOSING
+        draft = context.user_data.setdefault("swap_draft", SwapDraft())
+        draft.paused = False
+        return await render_swap(update, context)
 
     if text == BUTTON_AML:
         await update.message.reply_text("🛡 Сценарий проверки AML находится в разработке (согласно ТЗ).")
@@ -3517,6 +3607,53 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         and text in _ADMIN_PANEL_REPLY_TEXTS
     ):
         return CHOOSING
+
+    swap = context.user_data.get("swap_draft")
+    if swap and not swap.paused and swap.stage in ("amount", "address"):
+        try:
+            swap.enter(swap_adapter, text)
+        except ValueError as error:
+            return await render_swap(update, context, str(error))
+        return await render_swap(update, context)
+
+    if (context.user_data.get("from_currency") and
+        context.user_data.get("to_currency") and
+        "amount" not in context.user_data and
+        text not in (BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_CANCEL)):
+        try:
+            amount = float(text.replace(",", "."))
+            if not math.isfinite(amount) or amount <= 0:
+                raise ValueError
+        except ValueError:
+            await update.message.reply_text("Введите корректную положительную сумму (например, 0.5).")
+            return CHOOSING
+
+        from_currency = context.user_data["from_currency"]
+        to_currency = context.user_data["to_currency"]
+        if is_crypto_swap(from_currency, to_currency):
+            return await reject_legacy_crypto_swap(update, context)
+
+        try:
+            rates_ref = get_effective_exchange_rates()
+            rate = rates_ref[from_currency] / rates_ref[to_currency]
+            total = amount * rate
+        except Exception as exc:
+            await update.message.reply_text("Не удалось получить курс. Попробуйте позже.")
+            return CHOOSING
+
+        context.user_data["amount"] = amount
+        context.user_data["rate"] = rate
+        context.user_data["total"] = total
+
+        mode = _exchange_mode_from_context(context)
+        context.user_data["exchange_step"] = "wallet"
+        await update.message.reply_text(
+            f"Курс: 1 {from_currency} = {rate:.8f} {to_currency}\n"
+            f"Итоговая сумма: {total:.8f} {to_currency}\n"
+            f"{prompt_exchange_wallet(mode, to_currency)}",
+            reply_markup=exchange_step_keyboard(),
+        )
+        return WALLET
 
     if update.effective_user:
         ticket = get_ticket(update.effective_user.id)
@@ -3750,7 +3887,7 @@ async def handle_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         return await show_menu(update, context)
     try:
         amount = float(text.replace(",", "."))
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             raise ValueError
     except ValueError:
         await update.message.reply_text(
@@ -4030,13 +4167,11 @@ async def my_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.effective_user:
         return CHOOSING
     await update.message.reply_text(
-        "👛 <b>Ваш кошелёк</b>\n\n"
-        "Баланс: 0.00000000 BTC\n"
-        "Баланс: 0.00000000 LTC\n"
-        "Баланс: 0.00000000 USDT TRC\n\n"
-        "Примерно: 0 RUB\n\n"
-        "⚙️ Раздел находится в разработке. Пополнение, вывод и обмен будут доступны позже.",
-        parse_mode="HTML"
+        "👛 Ваш кошелёк\n\nБалансы, пополнение и вывод пока недоступны.",
+        reply_markup=ReplyKeyboardMarkup(
+            [["Пополнить", "Вывод средств"], [BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP], [BUTTON_BACK_TO_MAIN]],
+            resize_keyboard=True,
+        ),
     )
     return CHOOSING
 
@@ -4051,11 +4186,11 @@ async def my_cabinet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     text = (
         f"👤 <b>Личный кабинет</b>\n\n"
-        f"📊 Статус: <b>Новичок</b>\n"
+        "📊 Статус клиента: не настроен\n"
         f"✅ Успешных сделок: <b>{completed_orders}</b>\n"
-        f"👥 Приглашено друзей: <b>0</b>\n"
-        f"💰 Баланс реферальных: <b>0 RUB</b>\n\n"
-        f"🔗 Ссылка для приглашения: (будет сгенерирована)\n"
+        "👥 Приглашения: данные недоступны\n"
+        "💰 Баланс вознаграждений: данные недоступны\n\n"
+        "🔗 Персональная ссылка пока недоступна.\n"
     )
     await update.message.reply_text(text, parse_mode="HTML", reply_markup=cabinet_keyboard())
     return CHOOSING
@@ -4094,12 +4229,8 @@ async def cabinet_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return CHOOSING
         
     elif data == "cab:back":
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            text="👇 Основное меню:",
-            reply_markup=main_menu_keyboard(user_id)
-        )
-        return CHOOSING
+        return await show_menu(update, context)
+
 
 async def news(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message:
@@ -4115,8 +4246,8 @@ async def leave_review(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     if not update.message:
         return CHOOSING
     await update.message.reply_text(
-        "✍️ <b>Оставить отзыв</b>\n\n"
-        "Напишите ваш отзыв одним сообщением, и мы передадим его администратору."
+        "✍️ Оставить отзыв\n\n"
+        "Отправка отзывов пока недоступна."
     )
     return CHOOSING
 
@@ -4442,6 +4573,10 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             )
             return BUY_RATE_CONFIRM
 
+        if context.user_data.get("buy_last_state") == BUY_WALLET_INPUT:
+            await show_buy_wallet_confirmation(query.edit_message_text, draft)
+            return BUY_WALLET_CONFIRM
+
         # 7. Всё заполнено -> возвращаем на финальное подтверждение
         context.user_data["buy_last_state"] = BUY_WALLET_CONFIRM
         keyboard = [
@@ -4454,7 +4589,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             f"Способ оплаты: <b>{method}</b>\n"
             f"Получение: <b>{draft['receive_amount']:.6f} {crypto}</b>\n"
             f"Сеть получения: <b>{network}</b>\n"
-            f"Адрес получения: <code>{draft['wallet']}</code>\n\n"
+            f"Адрес получения: <code>{escape(draft['wallet'])}</code>\n\n"
             f"Подтвердите условия и создание заявки.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
@@ -4506,6 +4641,10 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if draft.get("payment_code") == "card" and "card_details" not in draft:
             return await sell_show_rate_confirm(update, context, query)
 
+        if draft.get("payment_code") == "card" and context.user_data.get("sell_last_state") == SELL_CARD_INPUT:
+            await show_sell_card_confirmation(query.edit_message_text, draft["card_details"])
+            return SELL_CARD_CONFIRM
+
         return await sell_show_final_confirm(update, context, query)
     
     if data == "ctx:active_orders":
@@ -4554,36 +4693,34 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if data.startswith("ctx:repeat_order:"):
         oid = int(data.split(":")[-1])
         row = get_order_by_id(oid)
-        if not row:
+        if not row or row[1] != uid or row[8] != STATUS_DONE:
             await query.edit_message_text("Заявка не найдена.")
-            return None
+            return CHOOSING
+        state = get_user_menu_state(uid)
+        if state["has_draft"] or state["active_orders_count"] or any(
+            context.user_data.get(key) for key in ("buy_draft", "sell_draft", "swap_draft")
+        ):
+            await query.edit_message_text("Сначала завершите начатый обмен.")
+            return CHOOSING
 
-        _oid, tg_id, from_c, to_c, amount, rate, total, wallet, status, created_at, updated_at = row
-        if tg_id != uid or status != STATUS_DONE:
-            await query.edit_message_text("Заявка не найдена.")
-            return None
-        if is_crypto_swap(from_c, to_c):
-            return await reject_legacy_crypto_swap(update, context)
+        from_currency, to_currency = row[2:4]
+        if from_currency == "RUB":
+            start_flow = buy_start
+        elif to_currency == "RUB":
+            start_flow = sell_start
+        else:
+            routes = [route for route in swap_adapter.routes()
+                      if route.source == from_currency and route.target == to_currency]
+            if not routes:
+                await query.edit_message_text("Прежнее направление Swap сейчас недоступно.")
+                return CHOOSING
+            draft = SwapDraft()
+            draft.selection = [from_currency]
+            context.user_data["swap_draft"] = draft
+            return await render_swap(update, context)
 
-        _clear_exchange_draft(context)
-        context.user_data["exchange_mode"] = EXCHANGE_MODE_SWAP
-        context.user_data["from_currency"] = from_c
-        context.user_data["to_currency"] = to_c
-        context.user_data["exchange_step"] = "amount"
-
-        await query.edit_message_text(
-            f"🔁 <b>Повтор обмена</b>\n\n"
-            f"Направление: {from_c} → {to_c}\n\n"
-            f"Введите сумму в {from_c} (сколько отдаёте):",
-            parse_mode="HTML",
-            reply_markup=None,
-        )
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text="Введите сумму:",
-            reply_markup=exchange_step_keyboard(),
-        )
-        return AMOUNT
+        await query.edit_message_text(f"Повтор обмена. Прежнее направление: {from_currency} → {to_currency}.")
+        return await start_flow(update, context)
 
     if data == "ctx:delete_completed":
         deleted = delete_completed_orders(uid)
@@ -4752,7 +4889,7 @@ async def admin_menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE) 
                 f"Отправляет: <b>{amount:.6f} {from_c}</b> ({network or '—'})\n"
                 f"К выплате: <b>{total:.2f} {to_c}</b>\n"
                 f"Способ: {method or '—'}\n"
-                f"Реквизиты: <code>{wallet}</code>\n"
+                f"Реквизиты: <code>{escape(wallet)}</code>\n"
                 f"{tx_line}"
             )
             await update.message.reply_text(
@@ -5378,6 +5515,7 @@ def main() -> None:
                 CommandHandler("set_support_contact", set_setting),
                 CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
                 CallbackQueryHandler(context_callback, pattern=r"^ctx:"),
+                CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:[a-z0-9]+$"),
                 MessageHandler(filters.PHOTO | filters.Document.ALL, handle_user_media_in_choosing),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, handle_menu_buttons),
             ],
