@@ -188,9 +188,57 @@
             body { max-width: 500px; margin: 0 auto; border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); }
             .bottom-nav { max-width: 500px; margin: 0 auto; border-radius: 0; }
         }
+        .exchange-modes { display: flex; gap: 8px; margin-bottom: 16px; }
+        .exchange-modes button, .detail-dismiss, .order-card {
+            color: var(--text-main); background: var(--bg-input);
+            border: 1px solid var(--border-color); border-radius: 12px;
+        }
+        .exchange-modes button { flex: 1; padding: 11px 6px; cursor: pointer; }
+        .exchange-modes [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+        .exchange-note { color: var(--text-muted); line-height: 1.5; font-size: 13px; }
+        .order-card { display: grid; width: 100%; gap: 8px; padding: 16px; text-align: left; cursor: pointer; }
+        .order-card:hover, .order-card:focus-visible { border-color: var(--accent-primary); }
+        .order-card span { font-size: 13px; }
+        .order-card time { color: var(--text-muted); font-size: 12px; }
+        .astral-dialog { position: fixed; inset: 0; margin: auto; width: min(440px, calc(100% - 32px));
+            max-height: 85dvh; padding: 20px; border-radius: 18px; border: 1px solid var(--border-color);
+            background: var(--bg-main); color: var(--text-main); overflow: auto; }
+        .astral-dialog::backdrop { background: #080612b5; backdrop-filter: blur(5px); }
+        .astral-dialog h2 { margin: 0 0 14px; font-size: 19px; }
+        .astral-dialog p { margin: 10px 0; line-height: 1.45; overflow-wrap: anywhere; }
+        .detail-dismiss { padding: 10px 14px; margin-top: 12px; cursor: pointer; }
+        .astral-dialog[open] { animation: astral-enter 160ms ease-out; }
+        @keyframes astral-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .btn:disabled { opacity: .48; cursor: default; box-shadow: none; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+        }
+        .astral-sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+        .astral-sky::before { content: ""; position: absolute; inset: -18%;
+            background: radial-gradient(ellipse at 32% 28%, #8441c153, transparent 33%),
+                radial-gradient(ellipse at 72% 67%, #3c268869, transparent 38%),
+                radial-gradient(ellipse at 63% 28%, #167a8435, transparent 26%);
+            animation: astral-drift 24s ease-in-out infinite alternate; }
+        @keyframes astral-drift { from { transform: translate(-4%, 0) rotate(-5deg); }
+            to { transform: translate(4%, 3%) rotate(9deg); } }
+        body { isolation: isolate; }
+        body.light-theme .astral-sky { opacity: .24; }
+        .bottom-nav button.nav-item { font: inherit; background: none; border: 0; cursor: pointer; min-height: 48px; }
+        .bottom-nav button.nav-item[aria-current="page"] .nav-icon {
+            background: #9d4edd24; box-shadow: 0 0 16px #9d4edd48; border-radius: 12px; }
+        .order-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+        .order-heading span { color: var(--text-muted); }
+        .order-heading[data-stage="complete"] span { color: var(--accent-secondary); }
+        .order-heading[data-stage="closed"] span { color: #ce526d; }
+        .order-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+        .order-filters button { padding: 8px 13px; margin: 0; }
+        .order-filters [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+        .profile-list { display: grid; gap: 8px; }
+        .profile-list button { width: 100%; text-align: left; margin: 0; min-height: 44px; }
     </style>
 </head>
 <body>
+    <div class="astral-sky" aria-hidden="true"></div>
 
     <!-- Вкладка 1: Обмен -->
     <div id="tab-exchange" class="tab-content active">
@@ -228,6 +276,13 @@
         </div>
 
         <div class="card" id="exchange-calculator">
+            <div class="exchange-modes" role="group" aria-label="Режим обмена">
+                <button type="button" data-mode="buy" aria-pressed="false">Купить</button>
+                <button type="button" data-mode="sell" aria-pressed="true">Продать</button>
+                <button type="button" data-mode="swap" aria-pressed="false">Swap</button>
+            </div>
+            <p id="exchange-mode-note" class="exchange-note" role="status" hidden></p>
+            <div id="exchange-fields">
             <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">Отдаете</div>
 
             <!-- Кастомный селект для ОТДАЕТЕ -->
@@ -289,15 +344,12 @@
                             <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
                         </svg> Сбер RUB
                     </div>
-                    <div class="dropdown-item" onclick="selectCurrency('to', 'USDT', 'USDT (TRC20)', 'https://assets.coingecko.com/coins/images/325/large/Tether.png')">
-                        <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="dropdown-icon"> USDT (TRC20)
-                    </div>
                 </div>
                 <input type="number" id="amount-to-receive" placeholder="0.00" readonly>
             </div>
 
             <div class="input-group" style="margin-top: 15px;">
-                <input type="text" id="wallet-address" placeholder="Реквизиты / Адрес кошелька" style="font-size: 15px;">
+                <input type="text" id="wallet-address" aria-label="Реквизиты для выплаты" placeholder="Реквизиты для выплаты в рублях" style="font-size: 15px;">
             </div>
 
             <div class="rate-row">
@@ -305,7 +357,8 @@
                 <strong id="current-rate">Загрузка...</strong>
             </div>
 
-            <button class="btn" id="submit-btn">Совершить обмен</button>
+            <button class="btn" id="submit-btn" disabled>Проверить условия</button>
+            </div>
         </div>
 
         <div style="margin-top: 10px;">
@@ -340,11 +393,17 @@
     <!-- Вкладка 2: Заявки -->
     <div id="tab-orders" class="tab-content">
         <h1 style="text-align: center; margin-top: 20px; font-size: 20px;">Мои заявки</h1>
+        <div class="order-filters" role="group" aria-label="Фильтр заявок">
+            <button type="button" class="detail-dismiss" data-order-filter="all" aria-pressed="true">Все</button>
+            <button type="button" class="detail-dismiss" data-order-filter="active" aria-pressed="false">Активные</button>
+            <button type="button" class="detail-dismiss" data-order-filter="archive" aria-pressed="false">Архив</button>
+        </div>
         <div id="orders-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
         <div id="empty-orders" class="empty-state" style="display: none;">
             <div class="empty-icon">📄</div>
-            <h2 style="color: white; font-size: 16px; margin-bottom: 8px;">Нет активных заявок</h2>
+            <h2 style="color: white; font-size: 16px; margin-bottom: 8px;" id="empty-orders-title">Заявок пока нет</h2>
             <p>Ваши заявки появятся здесь</p>
+            <button type="button" class="btn" onclick="goToExchange()">Начать обмен</button>
         </div>
     </div>
 
@@ -369,9 +428,10 @@
         </div>
 
         <div class="card" style="margin-top: 16px;">
-            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">Информация</div>
-            <div style="display: flex; align-items: center; gap: 10px; color: var(--text-main);">
-                <span>🎧</span> <span>Техническая поддержка</span>
+            <div class="profile-list">
+                <button type="button" class="detail-dismiss" onclick="showExchangeInfo()">Условия обмена</button>
+                <button type="button" class="detail-dismiss" onclick="showAbout()">О сервисе</button>
+                <button type="button" class="detail-dismiss" onclick="openSupportChat()">Техническая поддержка</button>
             </div>
         </div>
 
@@ -381,20 +441,24 @@
     </div>
 
     <!-- Навигация -->
-    <div class="bottom-nav">
-        <div class="nav-item active" onclick="switchTab('exchange', this)">
-            <span class="nav-icon">↕️</span>
-            <span>Обмен</span>
-        </div>
-        <div class="nav-item" onclick="switchTab('orders', this)">
-            <span class="nav-icon">📑</span>
-            <span>Заявки</span>
-        </div>
-        <div class="nav-item" onclick="switchTab('profile', this)">
-            <span class="nav-icon">👤</span>
-            <span>Профиль</span>
-        </div>
-    </div>
+    <nav class="bottom-nav" aria-label="Основное меню">
+        <button type="button" class="nav-item active" aria-current="page" onclick="switchTab('exchange', this)">
+            <span class="nav-icon" aria-hidden="true">↕️</span><span>Обмен</span>
+        </button>
+        <button type="button" class="nav-item" onclick="switchTab('orders', this)">
+            <span class="nav-icon" aria-hidden="true">📑</span><span>Заявки</span>
+        </button>
+        <button type="button" class="nav-item" onclick="switchTab('profile', this)">
+            <span class="nav-icon" aria-hidden="true">👤</span><span>Профиль</span>
+        </button>
+    </nav>
+
+    <dialog id="astral-dialog" class="astral-dialog" aria-labelledby="dialog-title">
+        <h2 id="dialog-title"></h2>
+        <div id="dialog-body"></div>
+        <button type="button" id="dialog-action" class="btn"></button>
+        <button type="button" class="detail-dismiss" onclick="this.closest('dialog').close()">Назад</button>
+    </dialog>
 
     <!-- Экран чата поддержки -->
     <div id="support-chat" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: var(--bg-main); z-index: 200; padding: 16px; flex-direction: column; display: none;">
@@ -458,10 +522,16 @@
 
         function switchTab(tabId, el) {
             document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
-            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => {
+                n.classList.remove('active');
+                n.removeAttribute('aria-current');
+            });
             const targetTab = document.getElementById('tab-' + tabId);
             if (targetTab) targetTab.classList.add('active');
-            if (el) el.classList.add('active');
+            if (el) {
+                el.classList.add('active');
+                el.setAttribute('aria-current', 'page');
+            }
             if (tabId === 'orders') loadOrders();
         }
 
@@ -525,6 +595,72 @@
         const receiveInput = document.getElementById('amount-to-receive');
         const rateText = document.getElementById('current-rate');
         const submitBtn = document.getElementById('submit-btn');
+        const payoutInput = document.getElementById('wallet-address');
+        const modeNote = document.getElementById('exchange-mode-note');
+        const dialog = document.getElementById('astral-dialog');
+        let submitting = false;
+
+        const unavailable = {
+            buy: 'Покупка в Mini App пока недоступна. Платёжные реквизиты не подключены.',
+            swap: 'В Mini App пока нет доступных направлений для Swap.'
+        };
+        document.querySelectorAll('[data-mode]').forEach(button => {
+            button.addEventListener('click', () => {
+                const reason = unavailable[button.dataset.mode];
+                document.querySelectorAll('[data-mode]').forEach(item =>
+                    item.setAttribute('aria-pressed', String(item === button)));
+                document.getElementById('exchange-fields').hidden = Boolean(reason);
+                modeNote.hidden = !reason;
+                modeNote.textContent = reason || '';
+            });
+        });
+
+        function goToExchange() {
+            switchTab('exchange', document.querySelector('.nav-item'));
+            scrollToExchange();
+        }
+
+        function showDetails(title, lines, actionLabel, action) {
+            document.getElementById('dialog-title').textContent = title;
+            const body = document.getElementById('dialog-body');
+            body.replaceChildren(...lines.map(line => {
+                const p = document.createElement('p');
+                p.textContent = line;
+                return p;
+            }));
+            const button = document.getElementById('dialog-action');
+            button.hidden = !action;
+            button.textContent = actionLabel || '';
+            button.onclick = () => {
+                dialog.close();
+                action?.();
+            };
+            dialog.showModal();
+        }
+
+        function showExchangeInfo() {
+            showDetails('Условия обмена', [
+                'В Mini App доступен расчёт продажи BTC, ETH и USDT (TRC20) за рубли.',
+                'После ввода суммы и реквизитов можно проверить условия перед отправкой заявки.',
+                'Итоговый курс рассчитывается при создании заявки.'
+            ], 'Открыть обмен', goToExchange);
+        }
+
+        function showAbout() {
+            showDetails('Astral Exchange', [
+                'Рассчитайте обмен, проверьте статус заявки или обратитесь в поддержку.'
+            ]);
+        }
+
+        const formatAmount = value => Number(value).toLocaleString('ru-RU', {
+            maximumFractionDigits: 8
+        });
+        function orderLines(order) {
+            return [
+                `Отдаёте: ${formatAmount(order.amount)} ${order.from_currency}`,
+                `Получаете: ${formatAmount(order.total)} ${order.to_currency}`
+            ];
+        }
 
         async function loadRates() {
             try {
@@ -558,12 +694,13 @@
                 submitBtn.disabled = true;
                 return;
             }
-            submitBtn.disabled = submitBtn.innerText === 'Отправка...';
+            submitBtn.disabled = true;
 
             if (currentRates[from] && currentRates[to] && amount > 0) {
                 const rate = currentRates[from] / currentRates[to];
                 receiveInput.value = (amount * rate).toFixed(6);
                 rateText.innerText = `1 ${from} = ${rate.toFixed(4)} ${to}`;
+                submitBtn.disabled = submitting || !user || payoutInput.value.trim().length < 8;
             } else {
                 receiveInput.value = '';
                 rateText.innerText = "Введите сумму";
@@ -571,29 +708,35 @@
         }
 
         amountInput.addEventListener('input', calculate);
+        payoutInput.addEventListener('input', calculate);
 
-        submitBtn.addEventListener('click', async () => {
-            if (currentFromCurrency !== 'RUB' && currentToCurrency !== 'RUB') return;
-            const amount = parseFloat(amountInput.value);
-            const wallet = document.getElementById('wallet-address').value.trim();
+        submitBtn.addEventListener('click', () => {
+            if (submitBtn.disabled) return;
+            const order = {
+                telegram_id: userId,
+                from_currency: currentFromCurrency,
+                to_currency: currentToCurrency,
+                amount: Number(amountInput.value),
+                total: Number(receiveInput.value),
+                wallet_address: payoutInput.value.trim()
+            };
+            showDetails('Проверьте условия', [
+                ...orderLines(order),
+                `Реквизиты: ${order.wallet_address}`,
+                'Итоговый курс рассчитывается при создании заявки.'
+            ], 'Создать заявку', () => submitOrder(order));
+        });
 
-            if (!amount || amount <= 0) return tg.showAlert('Введите сумму');
-            if (wallet.length < 5) return tg.showAlert('Введите реквизиты (мин. 5 символов)');
-
+        async function submitOrder(order) {
+            if (submitting) return;
+            submitting = true;
             submitBtn.disabled = true;
-            submitBtn.innerText = 'Отправка...';
-
+            submitBtn.textContent = 'Отправка…';
             try {
                 const response = await fetch('/api/order', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        telegram_id: userId,
-                        from_currency: currentFromCurrency,
-                        to_currency: currentToCurrency,
-                        amount: amount,
-                        wallet_address: wallet
-                    })
+                    body: JSON.stringify(order)
                 });
 
                 const result = await response.json();
@@ -608,57 +751,86 @@
             } catch (error) {
                 tg.showAlert(error.message);
             } finally {
-                submitBtn.innerText = 'Совершить обмен';
+                submitting = false;
+                submitBtn.textContent = 'Проверить условия';
                 calculate();
             }
-        });
+        }
+
+        let orderFilter = 'all';
+        let loadedOrders = [];
+        let ordersRequest = 0;
+        const orderFilters = document.querySelectorAll('[data-order-filter]');
+
+        function orderStage(status) {
+            if (['Выполнена', 'Завершена'].includes(status)) return 'complete';
+            if (['Отменена', 'Истекла', 'Просрочена'].includes(status)) return 'closed';
+            return 'active';
+        }
+
+        orderFilters.forEach(button => button.addEventListener('click', () => {
+            orderFilter = button.dataset.orderFilter;
+            orderFilters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+            renderOrders();
+        }));
+
+        function renderOrders() {
+            const list = document.getElementById('orders-list');
+            const empty = document.getElementById('empty-orders');
+            const selected = loadedOrders.filter(order => {
+                const stage = orderStage(order.status);
+                return orderFilter === 'all' || (orderFilter === 'active' ? stage === 'active' : stage !== 'active');
+            });
+            list.replaceChildren(...selected.map(order => {
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'order-card';
+                const heading = document.createElement('strong');
+                heading.className = 'order-heading';
+                heading.dataset.stage = orderStage(order.status);
+                heading.append(`Заявка #${order.id}`);
+                const status = document.createElement('span');
+                status.textContent = order.status;
+                heading.append(status);
+                const date = document.createElement('time');
+                date.textContent = new Date(order.created_at).toLocaleString('ru-RU');
+                const lines = orderLines(order);
+                card.append(heading, ...lines.map(line => {
+                    const span = document.createElement('span');
+                    span.textContent = line;
+                    return span;
+                }), date);
+                card.addEventListener('click', () => showDetails(
+                    `Заявка #${order.id}`,
+                    [`Статус: ${order.status}`, ...lines, date.textContent],
+                    'Помощь по заявке', () => openSupportChat(order.id)
+                ));
+                return card;
+            }));
+            document.getElementById('empty-orders-title').textContent = {
+                all: 'Заявок пока нет', active: 'Нет активных заявок', archive: 'Архив пока пуст'
+            }[orderFilter];
+            empty.style.display = selected.length ? 'none' : 'flex';
+        }
 
         async function loadOrders() {
-            const ordersList = document.getElementById('orders-list');
-            const emptyState = document.getElementById('empty-orders');
-            
+            const request = ++ordersRequest;
+            const list = document.getElementById('orders-list');
+            for (const button of orderFilters) button.disabled = true;
+            list.textContent = 'Загружаем заявки…';
+            document.getElementById('empty-orders').style.display = 'none';
             try {
                 const response = await fetch('/api/my_orders', {
                     headers: { 'X-Telegram-Init-Data': tg.initData || '' }
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Не удалось загрузить заявки.');
-                
-                ordersList.innerHTML = ''; 
-
-                if (data.orders && data.orders.length > 0) {
-                    emptyState.style.display = 'none';
-                    data.orders.forEach(order => {
-                        let statusColor = 'var(--text-muted)';
-                        if (order.status === 'Выполнена') statusColor = 'var(--accent-secondary)';
-                        if (order.status === 'Отменена') statusColor = '#ff6b6b';
-
-                        const orderEl = document.createElement('div');
-                        orderEl.className = 'card';
-                        orderEl.style.marginBottom = '0';
-                        orderEl.innerHTML = `
-                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                                <strong style="color: white;">Заявка #${order.id}</strong>
-                                <span style="color: ${statusColor}; font-size: 13px; font-weight: 600;">${order.status}</span>
-                            </div>
-                            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 4px;">
-                                Отдаю: <span style="color: white;">${order.amount} ${order.from_currency}</span>
-                            </div>
-                            <div style="font-size: 13px; color: var(--text-muted);">
-                                Получаю: <span style="color: white;">${order.total.toFixed(2)} ${order.to_currency}</span>
-                            </div>
-                            <div style="font-size: 11px; color: var(--text-muted); margin-top: 8px; text-align: right;">
-                                ${new Date(order.created_at).toLocaleString('ru-RU')}
-                            </div>
-                        `;
-                        ordersList.appendChild(orderEl);
-                    });
-                } else {
-                    emptyState.style.display = 'flex';
-                }
+                if (request !== ordersRequest) return;
+                loadedOrders = data.orders || [];
+                renderOrders();
+                for (const button of orderFilters) button.disabled = false;
             } catch (error) {
-                ordersList.textContent = error.message;
-                emptyState.style.display = 'none';
+                if (request === ordersRequest) list.textContent = error.message;
             }
         }
 
@@ -702,13 +874,16 @@
         let supportChatInterval = null;
         let lastMessageCount = 0;
 
-        function openSupportChat() {
+        async function openSupportChat(orderId = null) {
+            if (!user) return;
             document.getElementById('support-chat').style.display = 'flex';
             
             document.getElementById('chat-messages').innerHTML = '';
             lastMessageCount = 0;
             
-            startSupportTicket();
+            document.getElementById('chat-input').value = orderId ? `Нужна помощь по заявке #${orderId}. ` : '';
+            await startSupportTicket();
+            if (document.getElementById('support-chat').style.display !== 'flex') return;
             
             if (supportChatInterval) clearInterval(supportChatInterval);
             supportChatInterval = setInterval(checkAdminMessages, 3000);
@@ -721,7 +896,7 @@
 
         async function startSupportTicket() {
             try {
-                await fetch('/api/ticket/start', {
+                const response = await fetch('/api/ticket/start', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ 
@@ -730,6 +905,7 @@
                         username: user?.username || null
                     })
                 });
+                if (!response.ok) throw new Error('Не удалось открыть обращение');
                 addChatMessage('Система', 'Вы подключены к чату. Ожидайте пожалуйста ответа оператора...', 'system');
             } catch (e) {
                 addChatMessage('Система', 'Ошибка подключения к оператору.', 'system');
