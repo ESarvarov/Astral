@@ -235,13 +235,57 @@
         .order-filters [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
         .profile-list { display: grid; gap: 8px; }
         .profile-list button { width: 100%; text-align: left; margin: 0; min-height: 44px; }
+        .home-greeting { display: grid; justify-items: center; gap: 12px; padding: 18px 0 10px; text-align: center; }
+        .home-greeting h1 { margin: 0; font-size: 21px; }
+        .home-greeting .avatar { margin: 0; }
+        .home-section { display: grid; gap: 9px; }
+        .home-section h2 { margin: 0 0 3px; font-size: 12px; color: var(--text-muted); letter-spacing: .08em; }
+        .home-action { display: grid; text-align: left; align-items: center; grid-template-columns: 44px 1fr auto;
+            gap: 14px; padding: 15px; color: var(--text-main); background: var(--bg-card);
+            border: 1px solid var(--border-color); border-radius: 16px; cursor: pointer; }
+        .home-action.primary { border-color: var(--accent-primary); }
+        .home-action:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+        .home-action .home-icon { display: grid; place-items: center; width: 44px; height: 44px;
+            border-radius: 12px; background: #9d4edd24; color: var(--accent-primary); font-size: 20px; }
+        .home-action strong, .home-action small { display: block; }
+        .home-action small { margin-top: 4px; color: var(--text-muted); line-height: 1.4; }
+        .home-action .chevron { color: var(--accent-primary); font-size: 24px; }
+        .home-rates .coin-card { margin: 0; min-height: 62px; }
+        .home-rates .coin-name { color: var(--text-main); }
+        .home-rates .asset-name { color: var(--text-muted); font-size: 12px; text-align: right; }
+        .home-rates .coin-price {
+            margin-top: 3px; color: #22c55e; font: 500 14px/1.35 "JetBrains Mono", Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        body.light-theme .home-rates .coin-price { color: #16783e; }
+        .rate-symbol { display: grid; place-items: center; font-size: 19px; color: var(--text-main); }
+        .bottom-nav { left: 12px; right: 12px; bottom: max(8px, env(safe-area-inset-bottom));
+            border: 1px solid var(--border-color); border-radius: 20px; padding: 8px; max-width: 476px; }
+        body.light-theme .bottom-nav { background: var(--bg-card); }
+        .bottom-nav .nav-icon { display: grid; place-items: center; width: 34px; height: 30px; }
+        .bottom-nav #nav-home .nav-icon { background: var(--accent-primary); color: white; border-radius: 12px; }
+        .clean-screen { font-family: "JetBrains Mono", Consolas, monospace; }
+        .clean-header { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
+        .clean-header h1 { margin: 0; font-size: 19px; }
+        .clean-header button { margin: 0; }
+        .clean-intro { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: start; }
+        .clean-intro .clean-mark { display: grid; place-items: center; height: 48px; border-radius: 15px;
+            color: var(--accent-primary); background: #9d4edd24; font-size: 24px; }
+        .clean-screen h2 { margin: 0 0 8px; font-size: 15px; }
+        .clean-screen p { margin: 0; color: var(--text-muted); line-height: 1.55; font-size: 13px; }
+        .clean-terms { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; }
+        .clean-terms > span { color: var(--accent-primary); font-size: 18px; }
+        .bottom-nav .clean-nav-icon { color: var(--accent-primary); }
+        .clean-nav-icon svg { width: 26px; height: 26px; }
+        .clean-mark svg { width: 32px; height: 32px; }
+        .bottom-nav [aria-current="page"] .clean-nav-icon { background: var(--accent-primary); color: white; }
     </style>
 </head>
 <body>
     <div class="astral-sky" aria-hidden="true"></div>
 
     <!-- Вкладка 1: Обмен -->
-    <div id="tab-exchange" class="tab-content active">
+    <div id="tab-home" class="tab-content active">
 
         <div id="auth-warning" class="card" style="display: none; text-align: center; margin-bottom: 10px; border-color: #ff6b6b;">
             <div style="font-size: 16px; font-weight: 700; color: #ff6b6b; margin-bottom: 8px;">⚠️ Вы не авторизованы</div>
@@ -249,32 +293,69 @@
             <button class="btn" onclick="redirectToTelegram()" style="margin-top: 0; padding: 12px;">Войти через Telegram</button>
         </div>
 
-        <div class="header">
-            <img src="https://ui-avatars.com/api/?name=Astral&background=9d4edd&color=fff&rounded=true" id="user-avatar" class="avatar" alt="User">
-            <div>
-                <div style="font-size: 14px; color: var(--text-muted);">Добрый день,</div>
-                <h1 style="font-size: 24px; font-weight: 700; text-shadow: 0 0 10px rgba(157, 78, 221, 0.3);"><span id="user-name">Гость</span></h1>
-            </div>
-        </div>
+        <header class="home-greeting">
+            <img src="https://ui-avatars.com/api/?name=Astral&background=9d4edd&color=fff&rounded=true" id="user-avatar" class="avatar" alt="">
+            <h1>Добрый день, <span id="user-name">гость</span></h1>
+        </header>
+        <section class="home-section" aria-labelledby="home-services-title">
+            <h2 id="home-services-title">Услуги</h2>
+            <button type="button" class="home-action primary" onclick="goToExchange()">
+                <span class="home-icon" aria-hidden="true">⇄</span>
+                <span><strong>Обмен</strong><small>Выберите направление и рассчитайте сумму</small></span>
+                <span class="chevron" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="home-action" onclick="openSupportChat()">
+                <span class="home-icon" aria-hidden="true">?</span>
+                <span><strong>Поддержка</strong><small>Связаться с оператором Astral</small></span>
+                <span class="chevron" aria-hidden="true">›</span>
+            </button>
+        </section>
 
-        <div style="margin-top: 0px;">
-            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px;">Услуги</div>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                <div class="card service-card" style="display: flex; flex-direction: column; align-items: flex-start; padding: 12px;" onclick="scrollToExchange()">
-                    <div style="background: rgba(157, 78, 221, 0.2); width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--accent-secondary); margin-bottom: 8px;">↕️</div>
-                    <div style="font-size: 15px; font-weight: 600; margin-bottom: 2px;">Обмен</div>
-                    <div style="font-size: 11px; color: var(--text-muted); line-height: 1.2;">Популярные монеты</div>
+        <section class="home-section home-rates" aria-labelledby="home-rates-title">
+            <h2 id="home-rates-title">Курсы Astral</h2>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <img src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="coin-icon-img" alt="">
+                    <div><div class="coin-name">BTC</div><div class="coin-price" id="price-btc">— ₽</div></div>
                 </div>
-
-                <div class="card service-card" style="display: flex; flex-direction: column; align-items: flex-start; padding: 12px;" onclick="openSupportChat()">
-                    <div style="background: rgba(0, 245, 212, 0.1); width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--accent-secondary); margin-bottom: 8px;">🧹</div>
-                    <div style="font-size: 15px; font-weight: 600; margin-bottom: 2px;">Чистка</div>
-                    <div style="font-size: 11px; color: var(--text-muted); line-height: 1.2;">Связь с оператором</div>
-                </div>
+                <span class="asset-name">Bitcoin</span>
             </div>
-        </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" class="coin-icon-img" alt="">
+                    <div><div class="coin-name">ETH</div><div class="coin-price" id="price-eth">— ₽</div></div>
+                </div>
+                <span class="asset-name">Ethereum</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <span class="coin-icon-img rate-symbol" aria-hidden="true">Ł</span>
+                    <div><div class="coin-name">LTC</div><div class="coin-price" id="price-ltc">— ₽</div></div>
+                </div>
+                <span class="asset-name">Litecoin</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <span class="coin-icon-img rate-symbol" aria-hidden="true">◈</span>
+                    <div><div class="coin-name">XMR</div><div class="coin-price" id="price-xmr">— ₽</div></div>
+                </div>
+                <span class="asset-name">Monero</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="coin-icon-img" alt="">
+                    <div><div class="coin-name">USDT</div><div class="coin-price" id="price-usdt">— ₽</div></div>
+                </div>
+                <span class="asset-name">Tether · TRC20</span>
+            </div>
+        </section>
+    </div>
 
+    <div id="tab-exchange" class="tab-content">
+        <header>
+            <button type="button" class="detail-dismiss" onclick="goHome()">← На главную</button>
+            <h1>Обмен</h1>
+        </header>
         <div class="card" id="exchange-calculator">
             <div class="exchange-modes" role="group" aria-label="Режим обмена">
                 <button type="button" data-mode="buy" aria-pressed="false">Купить</button>
@@ -361,33 +442,6 @@
             </div>
         </div>
 
-        <div style="margin-top: 10px;">
-            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px;">Курсы Астрала</div>
-
-            <div class="coin-card">
-                <div class="coin-info">
-                    <img src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
-                    <div class="coin-name" style="color: white;">BTC</div>
-                </div>
-                <div class="coin-price" id="price-btc">- ₽</div>
-            </div>
-
-            <div class="coin-card">
-                <div class="coin-info">
-                    <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
-                    <div class="coin-name" style="color: white;">ETH</div>
-                </div>
-                <div class="coin-price" id="price-eth">- ₽</div>
-            </div>
-
-            <div class="coin-card">
-                <div class="coin-info">
-                    <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
-                    <div class="coin-name" style="color: white;">USDT <span style="font-size: 10px; color: var(--text-muted); margin-left: 4px;">(TRC20)</span></div>
-                </div>
-                <div class="coin-price" id="price-usdt">- ₽</div>
-            </div>
-        </div>
     </div>
 
     <!-- Вкладка 2: Заявки -->
@@ -406,6 +460,28 @@
             <button type="button" class="btn" onclick="goToExchange()">Начать обмен</button>
         </div>
     </div>
+
+    <section id="tab-clean" class="tab-content clean-screen" aria-labelledby="clean-title">
+        <header class="clean-header">
+            <button type="button" class="detail-dismiss" onclick="goHome()" aria-label="На главную">←</button>
+            <h1 id="clean-title">Чистка</h1>
+        </header>
+        <div class="card clean-intro">
+            <span class="clean-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10m-5 0h7l1.5 4h-10L8 10Zm-1.5 4L5 20h13l-1.5-6M10 17l-.5 3m4-3 .5 3m4-14v4m-2-2h4"/></svg></span>
+            <div>
+                <h2>Консультация Astral</h2>
+                <p>Оператор расскажет, доступна ли услуга и на каких условиях.</p>
+            </div>
+        </div>
+        <div class="card clean-terms">
+            <span aria-hidden="true">◎</span>
+            <div>
+                <h2>Условия и комиссия</h2>
+                <p>Уточняются у оператора. В этом разделе можно открыть чат поддержки.</p>
+            </div>
+        </div>
+        <button type="button" class="btn" onclick="openSupportChat()">Связаться с оператором</button>
+    </section>
 
     <!-- Вкладка 3: Профиль -->
     <div id="tab-profile" class="tab-content">
@@ -442,11 +518,14 @@
 
     <!-- Навигация -->
     <nav class="bottom-nav" aria-label="Основное меню">
-        <button type="button" class="nav-item active" aria-current="page" onclick="switchTab('exchange', this)">
-            <span class="nav-icon" aria-hidden="true">↕️</span><span>Обмен</span>
-        </button>
         <button type="button" class="nav-item" onclick="switchTab('orders', this)">
-            <span class="nav-icon" aria-hidden="true">📑</span><span>Заявки</span>
+            <span class="nav-icon" aria-hidden="true">▤</span><span>Заявки</span>
+        </button>
+        <button type="button" id="nav-home" class="nav-item active" aria-current="page" onclick="goHome()">
+            <span class="nav-icon" aria-hidden="true">⇄</span><span>Обмен</span>
+        </button>
+        <button type="button" class="nav-item" onclick="switchTab('clean', this)">
+            <span class="nav-icon clean-nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10m-5 0h7l1.5 4h-10L8 10Zm-1.5 4L5 20h13l-1.5-6M10 17l-.5 3m4-3 .5 3m4-14v4m-2-2h4"/></svg></span><span>Чистка</span>
         </button>
         <button type="button" class="nav-item" onclick="switchTab('profile', this)">
             <span class="nav-icon" aria-hidden="true">👤</span><span>Профиль</span>
@@ -532,12 +611,8 @@
                 el.classList.add('active');
                 el.setAttribute('aria-current', 'page');
             }
+            window.scrollTo(0, 0);
             if (tabId === 'orders') loadOrders();
-        }
-
-        function scrollToExchange() {
-            const element = document.getElementById('exchange-calculator');
-            if (element) element.scrollIntoView({ behavior: 'smooth' });
         }
 
         let currentRates = {};
@@ -615,9 +690,12 @@
             });
         });
 
+        function goHome() {
+            switchTab('home', document.getElementById('nav-home'));
+        }
+
         function goToExchange() {
-            switchTab('exchange', document.querySelector('.nav-item'));
-            scrollToExchange();
+            switchTab('exchange', document.getElementById('nav-home'));
         }
 
         function showDetails(title, lines, actionLabel, action) {
@@ -666,15 +744,18 @@
             try {
                 const response = await fetch('/api/rates');
                 const data = await response.json();
+                if (!response.ok || !data.rates) throw new Error('Не удалось получить курсы');
                 currentRates = data.rates;
-                if(currentRates['BTC'] && currentRates['RUB']) {
-                    document.getElementById('price-btc').innerText = (currentRates['BTC'] / currentRates['RUB']).toFixed(0) + ' ₽';
-                }
-                if(currentRates['ETH'] && currentRates['RUB']) {
-                    document.getElementById('price-eth').innerText = (currentRates['ETH'] / currentRates['RUB']).toFixed(0) + ' ₽';
-                }
-                if(currentRates['USDT'] && currentRates['RUB']) {
-                    document.getElementById('price-usdt').innerText = (currentRates['USDT'] / currentRates['RUB']).toFixed(2) + ' ₽';
+                const rub = Number(currentRates.RUB);
+                for (const [ticker, decimals] of [['BTC', 0], ['ETH', 0], ['LTC', 2], ['XMR', 0], ['USDT', 2]]) {
+                    const value = Number(currentRates[ticker]) / rub;
+                    const price = document.getElementById('price-' + ticker.toLowerCase());
+                    price.textContent = rub > 0 && Number.isFinite(value) && value > 0
+                        ? value.toLocaleString('ru-RU', {
+                            minimumFractionDigits: decimals,
+                            maximumFractionDigits: decimals
+                        }) + ' ₽'
+                        : '— ₽';
                 }
                 calculate();
             } catch (e) {

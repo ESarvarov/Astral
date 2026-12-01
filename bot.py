@@ -977,7 +977,7 @@ def register_user(telegram_id: int) -> bool:
 
 def _fetch_rates_from_coingecko() -> Dict[str, float]:
     params = {
-        "ids": ",".join(COIN_IDS.values()),
+        "ids": ",".join((*COIN_IDS.values(), "monero")),
         "vs_currencies": "usd,rub",
     }
     resp = requests.get(COINGECKO_URL, params=params, timeout=10)
@@ -998,6 +998,13 @@ def _fetch_rates_from_coingecko() -> Dict[str, float]:
     if usd_per_rub is None:
         raise ValueError("Не удалось рассчитать курс RUB в USD")
     rates["RUB"] = usd_per_rub
+    # XMR is displayed in the Mini App but is not an exchange asset.
+    try:
+        monero_usd = float(data.get("monero", {}).get("usd"))
+    except (AttributeError, TypeError, ValueError):
+        monero_usd = 0.0
+    if math.isfinite(monero_usd) and monero_usd > 0:
+        rates["XMR"] = monero_usd
     return rates
 
 
