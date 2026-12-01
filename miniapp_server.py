@@ -14,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from telegram.ext import Application
 
+from wallet_address import valid_currency_address
+
 from bot import (
     ALLOWED,
     STATUS_PENDING,
@@ -92,6 +94,9 @@ def create_order(payload: OrderRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Неверная валюта.")
     if from_currency == to_currency:
         raise HTTPException(status_code=400, detail="Валюты должны отличаться.")
+
+    if to_currency != "RUB" and not valid_currency_address(payload.wallet_address.strip(), to_currency):
+        raise HTTPException(status_code=400, detail=f"Некорректный адрес для {to_currency}.")
 
     try:
         rates = get_effective_exchange_rates()

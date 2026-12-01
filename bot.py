@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from swap_flow import SwapDraft
 from swap_test_adapter import TestSwapAdapter
+from wallet_address import valid_currency_address, valid_wallet_address
 
 import requests
 from dotenv import load_dotenv
@@ -2146,15 +2147,18 @@ async def buy_wallet_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if not update.message or not update.message.text:
         return BUY_WALLET_INPUT
         
+    draft = context.user_data.get("buy_draft")
+    if not draft or not draft.get("network"):
+        return await show_menu(update, context)
+
     wallet = update.message.text.strip()
-    if len(wallet) < 8:
-        await update.message.reply_text("Похоже, адрес слишком короткий. Введите корректный адрес.")
+    if not valid_wallet_address(wallet, draft["network"]):
+        await update.message.reply_text(
+            f"Адрес не соответствует сети {draft['network']}. Проверьте адрес и отправьте его снова."
+        )
         return BUY_WALLET_INPUT
-        
-    context.user_data["buy_draft"]["wallet"] = wallet
-    
-    # Экран 7: Подтверждение адреса
-    draft = context.user_data["buy_draft"]
+
+    draft["wallet"] = wallet
     await show_buy_wallet_confirmation(update.message.reply_text, draft)
     context.user_data["buy_last_state"] = BUY_WALLET_INPUT
     return BUY_WALLET_CONFIRM
@@ -2198,6 +2202,12 @@ async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if action == "confirm":
         # Экран 8: Итоговая проверка и создание заявки
         draft = context.user_data["buy_draft"]
+        if not valid_wallet_address(draft.get("wallet", ""), draft.get("network", "")):
+            draft.pop("wallet", None)
+            await query.edit_message_text(
+                f"Адрес не соответствует сети {draft.get('network', 'получения')}. Введите адрес заново."
+            )
+            return BUY_WALLET_INPUT
         keyboard = [
             [InlineKeyboardButton("Подтвердить и создать заявку", callback_data="buy_final:create")],
             [InlineKeyboardButton("В меню", callback_data="buy_menu")]
@@ -2233,6 +2243,12 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return await show_menu(update, context)
     if query.data == "buy_final:change_payment":
         return await buy_choose_payment(update, context, query)
+    if not valid_wallet_address(draft.get("wallet", ""), draft.get("network", "")):
+        draft.pop("wallet", None)
+        await query.edit_message_text(
+            f"Адрес не соответствует сети {draft.get('network', 'получения')}. Введите адрес заново."
+        )
+        return BUY_WALLET_INPUT
     details = get_buy_payment_details(draft["payment_method"])
     if not details:
         await query.edit_message_text(
@@ -3529,6 +3545,40 @@ async def swap_order_overview(update, context, draft):
     return await render_swap(update, context, "Мои заявки")
 
 
+LEGACY_MENU_LABELS = ("Купить криптовалюту", "Продать криптовалюту", LEGACY_BUTTON_SWAP)
+STALE_EXCHANGE_CALLBACK = (
+    r"^(?:buy_(?:cur|net|pay|mode|rate|wallet|final|paid|upload_receipt):|buy_menu$|"
+    r"sell_(?:cur|net|pay|mode|rate|card|final|sent|txhash):|sell_(?:menu|my_orders)$|"
+    r"swap:|swap_route:|ctx:|cab:)"
+)
+
+
+def menu_button_filter(labels):
+    return filters.ChatType.PRIVATE & filters.Regex(
+        r"^\s*(?:" + "|".join(re.escape(label) for label in labels) + r")\s*$"
+    )
+
+
+async def refresh_exchange_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if update.effective_chat.type != "private":
+        return ConversationHandler.END
+    return await show_menu(update, context, preface="Меню обновилось.\n")
+
+
+async def dismiss_stale_exchange_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_chat.type != "private":
+        return
+    query = update.callback_query
+    try:
+        await query.answer("Эта кнопка устарела. Продолжите с текущего экрана.")
+    except TelegramError:
+        pass
+    try:
+        await query.edit_message_reply_markup(reply_markup=None)
+    except TelegramError:
+        pass
+
+
 async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.message.text:
         return CHOOSING
@@ -3548,13 +3598,16 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
     # 👇 Реальные сценарии для кнопок
         # --- Главное меню по ТЗ Часть 1 ---
 
-    if text in (BUTTON_BUY, "Купить криптовалюту"):
+    if text in LEGACY_MENU_LABELS:
+        return await refresh_exchange_menu(update, context)
+
+    if text == BUTTON_BUY:
         return await buy_start(update, context)
 
-    if text in (BUTTON_SELL, "Продать криптовалюту"):
+    if text == BUTTON_SELL:
         return await sell_start(update, context)
 
-    if text in (BUTTON_SWAP, "Swap криптовалюты"):
+    if text == BUTTON_SWAP:
         if not update.effective_user or not is_admin(update.effective_user.id) or not swap_adapter.routes():
             await update.message.reply_text("Сейчас нет доступных направлений для Swap.")
             return CHOOSING
@@ -3997,12 +4050,6 @@ async def finalize_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if wallet_address == BUTTON_BACK_TO_MENU:
         context.user_data.clear()
         return await show_menu(update, context)
-    if len(wallet_address) < 8:
-        await update.message.reply_text(
-            "Похоже, адрес слишком короткий. Введите корректный адрес."
-        )
-        return WALLET
-
     user_id = update.effective_user.id
     from_currency = context.user_data.get("from_currency")
     to_currency = context.user_data.get("to_currency")
@@ -4021,6 +4068,15 @@ async def finalize_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     order_type = mode if mode in ("buy", "sell") else "swap"
     if is_crypto_swap(from_currency, to_currency):
         return await reject_legacy_crypto_swap(update, context)
+
+    if to_currency != "RUB" and not valid_currency_address(wallet_address, to_currency):
+        await update.message.reply_text(
+            f"Адрес не соответствует форматам получения {to_currency}. Проверьте его и отправьте снова."
+        )
+        return WALLET
+    if to_currency == "RUB" and len(wallet_address) < 8:
+        await update.message.reply_text("Введите корректные реквизиты получения.")
+        return WALLET
 
     order_id = save_order(
         telegram_id=user_id,
@@ -5559,10 +5615,22 @@ def main() -> None:
     )
 
     # --- Пользовательский диалог ---
+    menu_labels = LEGACY_MENU_LABELS + (
+        BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_AML, BUTTON_WALLET, BUTTON_CABINET,
+        BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
+        BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню",
+        BUTTON_HOW_TO_EXCHANGE, BUTTON_ABOUT, BUTTON_FAVORITES, BUTTON_MY_TICKETS,
+        BUTTON_NOTIFICATION_SETTINGS, BUTTON_LANGUAGE, BUTTON_EXCHANGE_RULES, BUTTON_SHARE,
+    )
     conv_handler = ConversationHandler(
-        entry_points=[CommandHandler("start", start)],
+        entry_points=[
+            CommandHandler("start", start),
+            MessageHandler(menu_button_filter(menu_labels), refresh_exchange_menu),
+            CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
+        ],
         states={
             CHOOSING: [
+                CommandHandler("start", start),
                 CommandHandler("exchange", exchange_command),
                 CommandHandler("rates", rates),
                 CommandHandler("refresh_rates", refresh_rates_cmd),
@@ -5582,6 +5650,7 @@ def main() -> None:
                 CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
                 CallbackQueryHandler(context_callback, pattern=r"^ctx:"),
                 CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:[a-z0-9]+$"),
+                CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
                 MessageHandler(filters.PHOTO | filters.Document.ALL, handle_user_media_in_choosing),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, handle_menu_buttons),
             ],
@@ -5714,9 +5783,9 @@ def main() -> None:
             CommandHandler("start", start),
             CommandHandler("exchange", exchange_command),
             CommandHandler("close_ticket", close_ticket_user_cmd),
-            CallbackQueryHandler(lambda u, c: show_menu(u, c), pattern=r"^buy_menu$|^sell_menu$")
+            CallbackQueryHandler(lambda u, c: show_menu(u, c), pattern=r"^buy_menu$|^sell_menu$"),
+            CallbackQueryHandler(dismiss_stale_exchange_button, pattern=STALE_EXCHANGE_CALLBACK),
         ],
-        allow_reentry=True,
         per_user=True,
         per_chat=True,
     )

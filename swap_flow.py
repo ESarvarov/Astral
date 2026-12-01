@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from wallet_address import valid_wallet_address
+
 
 @dataclass(frozen=True)
 class Route:
@@ -39,6 +41,12 @@ class SwapDraft:
         "Какую криптовалюту хотите получить?",
         "Выберите сеть получения.",
     )
+
+    @staticmethod
+    def _valid_destination(adapter, route, address):
+        if route.target_network.startswith("TEST-NET-"):
+            return adapter.valid_address(route, address)
+        return valid_wallet_address(address, route.target_network) and adapter.valid_address(route, address)
 
     def __init__(self):
         self.selection = []
@@ -119,6 +127,9 @@ class SwapDraft:
             if self.stage == "quote":
                 self.stage = "address"
             else:
+                if not self._valid_destination(adapter, route, self.address or ''):
+                    self.stage = 'address'
+                    return 'Проверьте адрес и отправьте его снова.'
                 order = adapter.create_order(owner, route, current, self.address)
                 if not order:
                     raise ValueError("Ошибка: реквизиты для отправки не выдались.")
@@ -157,7 +168,7 @@ class SwapDraft:
             self.amount = amount
             self.stage = "quote"
         elif self.stage == "address":
-            if not adapter.valid_address(self.route(), text):
+            if not self._valid_destination(adapter, self.route(), text):
                 raise ValueError("Проверьте адрес и отправьте его снова.")
             self.address = text
             self.stage = "verify"
