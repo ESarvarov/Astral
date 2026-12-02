@@ -13,6 +13,7 @@ from datetime import timedelta
 from typing import Dict, List, Optional, Set, Tuple
 from uuid import uuid4
 
+from publicaml import ScreeningUnavailable, check_tron_address, format_screening
 from swap_flow import SwapDraft
 from swap_test_adapter import TestSwapAdapter
 from wallet_address import valid_currency_address, valid_wallet_address
@@ -205,6 +206,7 @@ LEGACY_BUTTON_SWAP = "Swap криптовалюты"
 BUTTON_AML = "Проверить AML"
 LEGACY_BUTTON_AML = "AML проверка"
 BUTTON_AML_MENU = "В меню"
+BUTTON_AML_RETRY = "Проверить другой адрес"
 BUTTON_WALLET = "Ваш кошелёк"
 BUTTON_CABINET = "Личный кабинет"
 BUTTON_RATES = "📊 Курсы"
@@ -3631,17 +3633,31 @@ async def dismiss_stale_exchange_button(update: Update, context: ContextTypes.DE
         pass
 
 
+def publicaml_enabled() -> bool:
+    return os.getenv("PUBLICAML_ENABLED", "0") == "1"
+
+
+def aml_keyboard(*, finished: bool = False) -> ReplyKeyboardMarkup:
+    rows = [[BUTTON_AML_RETRY], [BUTTON_AML_MENU]] if finished else [[BUTTON_AML_MENU]]
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
+
+
 async def aml_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.effective_chat or update.effective_chat.type != "private":
         return CHOOSING
     if not await ensure_not_blocked(update):
         return BLOCKED_USER
 
-    await update.message.reply_text(
-        "Отправьте адрес криптокошелька для проверки.",
-        reply_markup=ReplyKeyboardMarkup([[BUTTON_AML_MENU]], resize_keyboard=True),
-    )
+    prompt = "Отправьте адрес криптокошелька для проверки."
+    if publicaml_enabled():
+        prompt += "\nПока доступна сеть TRON (USDT TRC20). Адрес будет передан сервису PublicAML."
+    await update.message.reply_text(prompt, reply_markup=aml_keyboard())
     return AML_ADDRESS_INPUT
+
+
+async def aml_waiting(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_message:
+        await update.effective_message.reply_text("Проверка уже идёт. Дождитесь результата.")
 
 
 async def aml_address_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -3649,13 +3665,26 @@ async def aml_address_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return BLOCKED_USER
 
     message = update.effective_message
-    if not message or not message.text or not message.text.strip():
-        if message:
-            await message.reply_text("Адрес не распознан. Проверьте его и отправьте ещё раз.")
+    if not message:
+        return AML_ADDRESS_INPUT
+    address = (message.text or "").strip()
+    if not publicaml_enabled() and address:
+        await message.reply_text("Проверка AML пока недоступна.")
+        return AML_ADDRESS_INPUT
+    if not valid_wallet_address(address, "TRC20"):
+        await message.reply_text(
+            "Адрес не распознан. Проверьте его и отправьте ещё раз."
+            + (" Поддерживаются адреса TRON (TRC20) на T." if publicaml_enabled() else "")
+        )
         return AML_ADDRESS_INPUT
 
-    # Распознавание сетей и подключение AML-сервиса отложены до следующего ТЗ.
-    await message.reply_text("Проверка AML пока недоступна.")
+    await message.reply_text("Проверяем адрес…", reply_markup=ReplyKeyboardRemove())
+    try:
+        screening = await check_tron_address(address)
+        result = format_screening(screening)
+    except ScreeningUnavailable:
+        result = "Сервис AML временно недоступен. Попробуйте позже."
+    await message.reply_text(result, reply_markup=aml_keyboard(finished=True))
     return AML_ADDRESS_INPUT
 
 
@@ -5742,7 +5771,14 @@ def main() -> None:
             ],
             AML_ADDRESS_INPUT: [
                 MessageHandler(menu_button_filter((BUTTON_AML_MENU,)), show_menu),
-                MessageHandler(filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE & ~filters.COMMAND, aml_address_input),
+                MessageHandler(menu_button_filter((BUTTON_AML_RETRY,)), aml_start),
+                MessageHandler(
+                    filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE & ~filters.COMMAND,
+                    aml_address_input, block=False,
+                ),
+            ],
+            ConversationHandler.WAITING: [
+                MessageHandler(filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE, aml_waiting),
             ],
             SWAP_ROUTE_SELECTION: [
                 CallbackQueryHandler(swap_route_callback, pattern=r"^swap_route:"),
