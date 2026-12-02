@@ -953,29 +953,28 @@
         setTheme(savedTheme);
         
         let supportChatInterval = null;
-        let lastMessageCount = 0;
+        let supportChat = null;
+        const chatSendButton = document.getElementById('chat-send-btn');
 
         async function openSupportChat(orderId = null) {
-            if (!user) return;
+            if (!user || supportChat) return;
+            const chat = { lastMessageId: 0, loading: false, historyError: false };
+            supportChat = chat;
             document.getElementById('support-chat').style.display = 'flex';
-            
-            document.getElementById('chat-messages').innerHTML = '';
-            lastMessageCount = 0;
-            
+            document.getElementById('chat-messages').replaceChildren();
             document.getElementById('chat-input').value = orderId ? `Нужна помощь по заявке #${orderId}. ` : '';
-            await startSupportTicket();
-            if (document.getElementById('support-chat').style.display !== 'flex') return;
-            
-            if (supportChatInterval) clearInterval(supportChatInterval);
+            void checkAdminMessages();
             supportChatInterval = setInterval(checkAdminMessages, 3000);
+            await startSupportTicket(chat);
         }
 
         function closeSupportChat() {
+            supportChat = null;
             document.getElementById('support-chat').style.display = 'none';
-            if (supportChatInterval) clearInterval(supportChatInterval);
+            clearInterval(supportChatInterval);
         }
 
-        async function startSupportTicket() {
+        async function startSupportTicket(chat) {
             try {
                 const response = await fetch('/api/ticket/start', {
                     method: 'POST',
@@ -987,9 +986,13 @@
                     })
                 });
                 if (!response.ok) throw new Error('Не удалось открыть обращение');
-                addChatMessage('Система', 'Вы подключены к чату. Ожидайте пожалуйста ответа оператора...', 'system');
+                if (chat === supportChat) {
+                    addChatMessage('Система', 'Вы подключены к чату. Ожидайте пожалуйста ответа оператора...', 'system');
+                }
             } catch (e) {
-                addChatMessage('Система', 'Ошибка подключения к оператору.', 'system');
+                if (chat === supportChat) {
+                    addChatMessage('Система', 'Ошибка подключения к оператору.', 'system');
+                }
             }
         }
 
@@ -1021,25 +1024,43 @@
         }
 
         async function sendChatMessage() {
+            const chat = supportChat;
             const input = document.getElementById('chat-input');
-            const text = input.value.trim();
-            if (!text) return;
+            const draft = input.value;
+            const text = draft.trim();
+            if (!chat || !text || chatSendButton.disabled) return;
 
-            addChatMessage('Вы', text, 'user');
-            input.value = '';
-
+            chatSendButton.disabled = true;
             try {
-                await fetch('/api/ticket/send', {
+                const response = await fetch('/api/ticket/send', {
                     method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ telegram_id: userId, text: text })
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData || ''
+                    },
+                    body: JSON.stringify({ text })
                 });
-            } catch (e) {
-                addChatMessage('Система', 'Не удалось отправить сообщение.', 'system');
+                const data = await response.json();
+                if (!response.ok || data.status !== 'sent') {
+                    throw new Error(typeof data.detail === 'string' ? data.detail : 'Не удалось подтвердить отправку сообщения.');
+                }
+                if (chat === supportChat) {
+                    if (input.value === draft) input.value = '';
+                    void checkAdminMessages();
+                }
+            } catch (error) {
+                if (chat === supportChat) {
+                    const message = error instanceof TypeError || error instanceof SyntaxError
+                        ? 'Не удалось подтвердить отправку сообщения.'
+                        : error.message;
+                    addChatMessage('Система', message, 'system');
+                }
+            } finally {
+                chatSendButton.disabled = false;
             }
         }
 
-        document.getElementById('chat-send-btn').addEventListener('click', sendChatMessage);
+        chatSendButton.addEventListener('click', sendChatMessage);
         document.getElementById('chat-input').addEventListener('keypress', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
@@ -1062,23 +1083,41 @@
         }
 
         async function checkAdminMessages() {
+            const chat = supportChat;
+            if (!chat || chat.loading) return;
+            chat.loading = true;
+            const senderLabels = { user: 'Вы', admin: 'Оператор', system: 'Система' };
             try {
-                const resp = await fetch(`/api/ticket/messages?telegram_id=${userId}`);
-                const data = await resp.json();
-                
-                if (data.messages && data.messages.length > lastMessageCount) {
-                    const newMessages = data.messages.slice(lastMessageCount);
-                    newMessages.forEach(msg => {
-                        if (msg.sender === 'admin') {
-                            addChatMessage('Оператор', msg.text, 'admin');
-                        } else if (msg.sender === 'system') {
-                            addChatMessage('Система', msg.text, 'system');
-                        }
+                let hasMore;
+                do {
+                    const response = await fetch(`/api/ticket/messages?after_id=${chat.lastMessageId}`, {
+                        headers: { 'X-Telegram-Init-Data': tg.initData || '' },
+                        cache: 'no-store'
                     });
-                    lastMessageCount = data.messages.length;
+                    if (chat !== supportChat) return;
+                    if (response.status === 401) {
+                        clearInterval(supportChatInterval);
+                        addChatMessage('Система', 'Откройте Mini App заново через Telegram.', 'system');
+                        return;
+                    }
+                    if (!response.ok) throw new Error('Не удалось загрузить переписку.');
+                    const data = await response.json();
+                    if (chat !== supportChat) return;
+                    for (const message of data.messages) {
+                        if (message.id <= chat.lastMessageId) continue;
+                        addChatMessage(senderLabels[message.sender] || message.sender, message.text ?? '', message.sender);
+                        chat.lastMessageId = message.id;
+                    }
+                    hasMore = data.has_more;
+                } while (hasMore);
+                chat.historyError = false;
+            } catch {
+                if (chat === supportChat && !chat.historyError) {
+                    chat.historyError = true;
+                    addChatMessage('Система', 'Не удалось загрузить переписку.', 'system');
                 }
-            } catch (e) {
-                console.error("Ошибка получения сообщений:", e);
+            } finally {
+                chat.loading = false;
             }
         }
 

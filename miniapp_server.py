@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl
 import requests
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -52,7 +52,6 @@ class OrderRequest(BaseModel):
     wallet_address: str = Field(..., min_length=8)
 
 class TicketMessage(BaseModel):
-    telegram_id: int
     text: str
 
 
@@ -271,13 +270,17 @@ def ticket_status(telegram_id: int):
     return {"active": True, "admin_id": ticket[1], "created_at": ticket[2]}
 
 @app.post("/api/ticket/send")
-def send_ticket_message(payload: TicketMessage):
-    ticket = get_ticket(payload.telegram_id)
+def send_ticket_message(
+    payload: TicketMessage,
+    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
+):
+    telegram_id = miniapp_order_owner(telegram_init_data)
+    ticket = get_ticket(telegram_id)
     if not ticket:
         raise HTTPException(status_code=404, detail="Активный диалог не найден")
-    
-    save_chat_message(payload.telegram_id, "user", payload.text)
-    
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="Введите сообщение.")
+
     admin_id = ticket[1]
     token = os.getenv("BOT_TOKEN")
     if not token:
@@ -287,27 +290,36 @@ def send_ticket_message(payload: TicketMessage):
             f"https://api.telegram.org/bot{token}/sendMessage",
             json={
                 "chat_id": admin_id,
-                "text": f"📨 Сообщение от пользователя (Mini App)\nID: {payload.telegram_id}\n\n{payload.text}"
-            }
+                "text": f"📨 Сообщение от пользователя (Mini App)\nID: {telegram_id}\n\n{payload.text}",
+            },
+            timeout=10,
         )
-        if not resp.ok:
-            raise Exception(f"Telegram API error: {resp.text}")
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Не удалось отправить сообщение: {e}")
+        resp.raise_for_status()
+        if resp.json().get("ok") is not True:
+            raise ValueError("Telegram rejected the message")
+    except (requests.RequestException, ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=503, detail="Не удалось подтвердить отправку сообщения оператору.") from exc
+
+    save_chat_message(telegram_id, "user", payload.text)
     return {"status": "sent"}
 
 @app.get("/api/ticket/messages")
-def get_ticket_messages(telegram_id: int):
-    messages = get_chat_messages(telegram_id)
-    result = []
-    for row in messages:
-        result.append({
-            "id": row[0],
-            "sender": row[1],
-            "text": row[2],
-            "created_at": row[3]
-        })
-    return {"messages": result}
+def get_ticket_messages(
+    response: Response,
+    after_id: int = Query(0, ge=0, le=2**63 - 1),
+    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
+):
+    telegram_id = miniapp_order_owner(telegram_init_data)
+    page_size = 50
+    messages = get_chat_messages(telegram_id, limit=page_size + 1, after_id=after_id)
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "messages": [
+            {"id": row[0], "sender": row[1], "text": row[2], "created_at": row[3]}
+            for row in messages[:page_size]
+        ],
+        "has_more": len(messages) > page_size,
+    }
 
 @app.post("/api/ticket/close")
 def close_ticket_api(payload: dict):

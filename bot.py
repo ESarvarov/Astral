@@ -890,12 +890,13 @@ def save_chat_message(user_id: int, sender: str, text: str) -> None:
         conn.commit()
 
 
-def get_chat_messages(user_id: int, limit: int = 50) -> List[Tuple]:
+def get_chat_messages(user_id: int, limit: int = 50, *, after_id: int = 0) -> List[Tuple]:
     with get_conn() as conn:
         cur = conn.cursor()
         cur.execute(
-            "SELECT id, sender, text, created_at FROM chat_messages WHERE user_id = ? ORDER BY id ASC LIMIT ?",
-            (user_id, limit),
+            "SELECT id, sender, text, created_at FROM chat_messages "
+            "WHERE user_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
+            (user_id, after_id, limit),
         )
         return cur.fetchall()
 
@@ -3112,6 +3113,7 @@ async def notify_admins_user_message(
     ticket = get_ticket(user.id)
     if not ticket:
         return False
+    await run_db(save_chat_message, user.id, "user", text)
     admin_id = ticket[1]
     name = (getattr(user, "full_name", None) or "").strip() or "—"
     username = f"@{user.username}" if getattr(user, "username", None) else "—"
