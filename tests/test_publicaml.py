@@ -195,7 +195,8 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(bot, "check_tron_address", side_effect=fake_check) as provider:
             try:
                 await self.send(bot.BUTTON_AML)
-                await self.telegram.await_message("Адрес будет передан сервису PublicAML")
+                prompt = await self.telegram.await_message("Пока доступна сеть TRON (USDT TRC20).")
+                self.assertNotIn("PublicAML", prompt["text"])
                 await self.send("invalid")
                 await self.telegram.await_message("Адрес не распознан")
                 provider.assert_not_called()

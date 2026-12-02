@@ -3650,7 +3650,7 @@ async def aml_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     prompt = "Отправьте адрес криптокошелька для проверки."
     if publicaml_enabled():
-        prompt += "\nПока доступна сеть TRON (USDT TRC20). Адрес будет передан сервису PublicAML."
+        prompt += "\nПока доступна сеть TRON (USDT TRC20)."
     await update.message.reply_text(prompt, reply_markup=aml_keyboard())
     return AML_ADDRESS_INPUT
 
