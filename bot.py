@@ -108,6 +108,7 @@ STATUS_EXPIRED = "Истекла"
 ) = range(31)
 
 SWAP_ROUTE_SELECTION = 31
+AML_ADDRESS_INPUT = 32
 
 # Состояния админского диалога
 (
@@ -201,7 +202,9 @@ BUTTON_BUY = "Купить"
 BUTTON_SELL = "Продать"
 BUTTON_SWAP = "Swap"
 LEGACY_BUTTON_SWAP = "Swap криптовалюты"
-BUTTON_AML = "AML проверка"
+BUTTON_AML = "Проверить AML"
+LEGACY_BUTTON_AML = "AML проверка"
+BUTTON_AML_MENU = "В меню"
 BUTTON_WALLET = "Ваш кошелёк"
 BUTTON_CABINET = "Личный кабинет"
 BUTTON_RATES = "📊 Курсы"
@@ -3588,6 +3591,34 @@ async def dismiss_stale_exchange_button(update: Update, context: ContextTypes.DE
         pass
 
 
+async def aml_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.message or not update.effective_chat or update.effective_chat.type != "private":
+        return CHOOSING
+    if not await ensure_not_blocked(update):
+        return BLOCKED_USER
+
+    await update.message.reply_text(
+        "Отправьте адрес криптокошелька для проверки.",
+        reply_markup=ReplyKeyboardMarkup([[BUTTON_AML_MENU]], resize_keyboard=True),
+    )
+    return AML_ADDRESS_INPUT
+
+
+async def aml_address_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not await ensure_not_blocked(update):
+        return BLOCKED_USER
+
+    message = update.effective_message
+    if not message or not message.text or not message.text.strip():
+        if message:
+            await message.reply_text("Адрес не распознан. Проверьте его и отправьте ещё раз.")
+        return AML_ADDRESS_INPUT
+
+    # Распознавание сетей и подключение AML-сервиса отложены до следующего ТЗ.
+    await message.reply_text("Проверка AML пока недоступна.")
+    return AML_ADDRESS_INPUT
+
+
 async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.message.text:
         return CHOOSING
@@ -3624,9 +3655,8 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         draft.paused = False
         return await render_swap(update, context)
 
-    if text == BUTTON_AML:
-        await update.message.reply_text("🛡 Сценарий проверки AML находится в разработке (согласно ТЗ).")
-        return CHOOSING
+    if text in (BUTTON_AML, LEGACY_BUTTON_AML):
+        return await aml_start(update, context)
 
     if text == BUTTON_WALLET:
         return await my_wallet(update, context)
@@ -5625,7 +5655,7 @@ def main() -> None:
 
     # --- Пользовательский диалог ---
     menu_labels = LEGACY_MENU_LABELS + (
-        BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_AML, BUTTON_WALLET, BUTTON_CABINET,
+        BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, BUTTON_CABINET,
         BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
         BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню",
         BUTTON_HOW_TO_EXCHANGE, BUTTON_ABOUT, BUTTON_FAVORITES, BUTTON_MY_TICKETS,
@@ -5634,6 +5664,7 @@ def main() -> None:
     conv_handler = ConversationHandler(
         entry_points=[
             CommandHandler("start", start),
+            MessageHandler(menu_button_filter((BUTTON_AML, LEGACY_BUTTON_AML)), aml_start),
             MessageHandler(menu_button_filter(menu_labels), refresh_exchange_menu),
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
         ],
@@ -5667,6 +5698,10 @@ def main() -> None:
                 CommandHandler("start", start),
                 CommandHandler("support", support),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, blocked_user_messages),
+            ],
+            AML_ADDRESS_INPUT: [
+                MessageHandler(menu_button_filter((BUTTON_AML_MENU,)), show_menu),
+                MessageHandler(filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE & ~filters.COMMAND, aml_address_input),
             ],
             SWAP_ROUTE_SELECTION: [
                 CallbackQueryHandler(swap_route_callback, pattern=r"^swap_route:"),
