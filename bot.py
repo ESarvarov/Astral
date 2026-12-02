@@ -1310,12 +1310,12 @@ def get_user_menu_state(telegram_id: int) -> dict:
 
 
 def get_context_inline_keyboard(
-    telegram_id: int, context: ContextTypes.DEFAULT_TYPE = None
+    telegram_id: int, context: ContextTypes.DEFAULT_TYPE = None, *, chat_type: Optional[str] = None
 ) -> Optional[InlineKeyboardMarkup]:
     state = get_user_menu_state(telegram_id)
     buttons = []
     swap = context.user_data.get("swap_draft") if context else None
-    if swap and swap.paused and is_admin(telegram_id):
+    if swap and swap.paused and can_use_test_swap(telegram_id, chat_type):
         revision = context.user_data.get("swap_revision", 0)
         buttons.append([InlineKeyboardButton(BUTTON_CONTINUE_DRAFT, callback_data=f"swap:{revision}:resume")])
 
@@ -3223,7 +3223,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if keyboard:
         context.application.create_task(animate_miniapp_arrow(welcome, keyboard), update=update)
     
-    inline_kb = get_context_inline_keyboard(user_id, context)
+    inline_kb = get_context_inline_keyboard(user_id, context, chat_type=update.effective_chat.type)
     menu_text = "👇 Выберите действие:"
     
     if inline_kb:
@@ -3268,7 +3268,7 @@ async def show_menu(
 
     uid = user.id
     menu_text = f"{preface}👇 Выберите действие:"
-    inline_kb = get_context_inline_keyboard(uid, context)
+    inline_kb = get_context_inline_keyboard(uid, context, chat_type=chat.type)
 
     # Если вызов пришёл с inline-кнопки (callback_query), закрываем "часики" и убираем старую клавиатуру
     if update.callback_query:
@@ -3492,6 +3492,44 @@ async def blocked_user_messages(update: Update, context: ContextTypes.DEFAULT_TY
 swap_adapter = TestSwapAdapter()
 
 
+def can_use_test_swap(telegram_id: Optional[int], chat_type: Optional[str]) -> bool:
+    return chat_type == "private" and telegram_id is not None and not is_user_blocked(telegram_id)
+
+
+async def start_test_swap(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    user = update.effective_user
+    chat = update.effective_chat
+    if not update.message or not user or not chat:
+        return CHOOSING
+    if not can_use_test_swap(user.id, chat.type):
+        if chat.type == "private":
+            await reply_blocked(update)
+            return BLOCKED_USER
+        await update.message.reply_text("Тестовый Swap доступен в личном чате с ботом.")
+        return CHOOSING
+    if not swap_adapter.routes():
+        await update.message.reply_text("Сейчас нет доступных направлений для Swap.")
+        return CHOOSING
+    draft = context.user_data.get("swap_draft")
+    if draft is None:
+        draft = context.user_data["swap_draft"] = SwapDraft()
+    return await resume_test_swap(update, context, draft)
+
+
+async def resume_test_swap(update, context, draft):
+    if draft.stage in ("checking", "processing", "completed", "manual"):
+        try:
+            draft.refresh(swap_adapter, update.effective_user.id)
+        except ValueError as error:
+            if update.callback_query:
+                await update.callback_query.edit_message_text(str(error))
+            else:
+                await update.message.reply_text(str(error))
+            return CHOOSING
+    draft.paused = False
+    return await render_swap(update, context)
+
+
 async def render_swap(update, context, note=""):
     draft = context.user_data["swap_draft"]
     text, actions = draft.screen(swap_adapter)
@@ -3503,7 +3541,7 @@ async def render_swap(update, context, note=""):
     elif draft.stage in ("completed", "manual"):
         actions += [("Новый тест Swap", "demonew")]
     text = "ТЕСТОВЫЙ SWAP. Не отправляйте реальные средства.\n\n" + text
-    revision = context.user_data.get("swap_revision", 0) + 1
+    revision = uuid4().int
     context.user_data["swap_revision"] = revision
     markup = InlineKeyboardMarkup([
         [InlineKeyboardButton(label, callback_data=f"swap:{revision}:{action}")]
@@ -3520,23 +3558,24 @@ async def render_swap(update, context, note=""):
 
 async def swap_callback(update, context):
     query = update.callback_query
-    await query.answer()
-    if not update.effective_user or not is_admin(update.effective_user.id) or not await ensure_not_blocked(update):
-        return CHOOSING
+    user = update.effective_user
+    chat = update.effective_chat
+    if not user or not chat or not can_use_test_swap(user.id, chat.type):
+        await query.answer("Тестовый Swap доступен незаблокированным пользователям в личном чате.", show_alert=True)
+        return None
     draft = context.user_data.get("swap_draft")
     _, revision, action = query.data.split(":", 2)
     if not draft or revision != str(context.user_data.get("swap_revision")):
-        return CHOOSING
-    if action == "orders" and draft.order:
-        return await swap_order_overview(update, context, draft)
-    if action == "resume":
-        draft.paused = False
-        if draft.stage in ("checking", "processing", "completed", "manual"):
-            draft.refresh(swap_adapter, update.effective_user.id)
-        return await render_swap(update, context)
-    if draft.paused:
-        return CHOOSING
+        await query.answer("Этот экран Swap устарел.")
+        return None
+    await query.answer()
+    if action == "resume" and draft.paused:
+        return await resume_test_swap(update, context, draft)
+    if draft.paused or action == "resume":
+        return None
     try:
+        if action == "orders" and draft.order:
+            return await swap_order_overview(update, context, draft)
         if action == "demonew" and draft.stage in ("completed", "manual"):
             context.user_data["swap_draft"] = SwapDraft()
             return await render_swap(update, context)
@@ -3548,6 +3587,7 @@ async def swap_callback(update, context):
     except ValueError as error:
         return await render_swap(update, context, str(error))
     if draft.paused:
+        context.user_data["swap_revision"] += 1
         return await show_menu(update, context)
     return await render_swap(update, context, note or "")
 
@@ -3648,12 +3688,7 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         return await sell_start(update, context)
 
     if text == BUTTON_SWAP:
-        if not update.effective_user or not is_admin(update.effective_user.id) or not swap_adapter.routes():
-            await update.message.reply_text("Сейчас нет доступных направлений для Swap.")
-            return CHOOSING
-        draft = context.user_data.setdefault("swap_draft", SwapDraft())
-        draft.paused = False
-        return await render_swap(update, context)
+        return await start_test_swap(update, context)
 
     if text in (BUTTON_AML, LEGACY_BUTTON_AML):
         return await aml_start(update, context)
@@ -3725,7 +3760,11 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         return CHOOSING
 
     swap = context.user_data.get("swap_draft")
-    if swap and not swap.paused and swap.stage in ("amount", "address", "tx_hash") and is_admin(update.effective_user.id):
+    if (
+        swap and not swap.paused and swap.stage in ("amount", "address", "tx_hash")
+        and update.effective_user and update.effective_chat
+        and can_use_test_swap(update.effective_user.id, update.effective_chat.type)
+    ):
         try:
             swap.enter(swap_adapter, text, update.effective_user.id)
         except ValueError as error:
@@ -4872,7 +4911,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         else:
             routes = [route for route in swap_adapter.routes()
                       if route.source == from_currency and route.target == to_currency]
-            if not is_admin(uid) or not routes:
+            if not can_use_test_swap(uid or None, update.effective_chat.type) or not routes:
                 await query.edit_message_text("Прежнее направление Swap сейчас недоступно.")
                 return CHOOSING
             draft = SwapDraft()
@@ -4888,7 +4927,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await query.edit_message_text(
             f"🗑 Удалено выполненных заявок: {deleted}\n\nИстория обновлена."
         )
-        inline_kb = get_context_inline_keyboard(uid, context)
+        inline_kb = get_context_inline_keyboard(uid, context, chat_type=update.effective_chat.type)
         if inline_kb:
             await context.bot.send_message(
                 chat_id=chat_id,
@@ -5665,6 +5704,8 @@ def main() -> None:
         entry_points=[
             CommandHandler("start", start),
             MessageHandler(menu_button_filter((BUTTON_AML, LEGACY_BUTTON_AML)), aml_start),
+            MessageHandler(menu_button_filter((BUTTON_SWAP,)), start_test_swap),
+            CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:resume$"),
             MessageHandler(menu_button_filter(menu_labels), refresh_exchange_menu),
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
         ],
