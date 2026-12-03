@@ -9,12 +9,13 @@ import requests
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from telegram.ext import Application
 
-from wallet_address import valid_currency_address
+from publicaml import ScreeningUnavailable, check_tron_address, format_screening
+from wallet_address import valid_currency_address, valid_wallet_address
 
 from bot import (
     ALLOWED,
@@ -24,7 +25,9 @@ from bot import (
     get_effective_exchange_rates,
     init_db,
     is_user_blocked,
+    publicaml_enabled,
     register_user,
+    run_db,
     save_order,
     notify_admins_about_clean_request,
     get_ticket,
@@ -50,6 +53,10 @@ class OrderRequest(BaseModel):
     to_currency: str
     amount: float = Field(..., gt=0)
     wallet_address: str = Field(..., min_length=8)
+
+class AmlCheckRequest(BaseModel):
+    address: str
+
 
 class TicketMessage(BaseModel):
     text: str
@@ -145,6 +152,35 @@ def miniapp_order_owner(init_data: Optional[str]) -> int:
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=401, detail="Откройте Mini App заново через Telegram.") from exc
     return user_id
+
+
+@app.post("/api/aml/check", response_class=PlainTextResponse)
+async def aml_check(
+    payload: AmlCheckRequest,
+    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
+) -> PlainTextResponse:
+    telegram_id = miniapp_order_owner(telegram_init_data)
+    if await run_db(is_user_blocked, telegram_id):
+        raise HTTPException(status_code=403, detail="Аккаунт заблокирован.")
+    if not publicaml_enabled():
+        raise HTTPException(status_code=503, detail="Проверка AML пока недоступна.")
+
+    address = payload.address.strip()
+    if not valid_wallet_address(address, "TRC20"):
+        raise HTTPException(
+            status_code=400,
+            detail="Адрес не распознан. Проверьте адрес TRON (TRC20) и попробуйте снова.",
+        )
+
+    try:
+        screening = await check_tron_address(address)
+    except ScreeningUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Сервис AML временно недоступен. Попробуйте позже.",
+        ) from exc
+
+    return PlainTextResponse(format_screening(screening), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/my_orders")

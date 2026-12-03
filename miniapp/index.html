@@ -279,6 +279,10 @@
         .clean-nav-icon svg { width: 26px; height: 26px; }
         .clean-mark svg { width: 32px; height: 32px; }
         .bottom-nav [aria-current="page"] .clean-nav-icon { background: var(--accent-primary); color: white; }
+        #aml-form label { display: block; margin-bottom: 8px; }
+        #aml-address { font-size: 16px; }
+        #aml-result { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+        #aml-result:not(:empty) { margin-top: 16px; }
     </style>
 </head>
 <body>
@@ -483,6 +487,22 @@
         <button type="button" class="btn" onclick="openSupportChat()">Связаться с оператором</button>
     </section>
 
+    <section id="tab-aml" class="tab-content" aria-labelledby="aml-title">
+        <h1 id="aml-title">Проверка AML</h1>
+        <p class="exchange-note">Сеть TRON (TRC20)</p>
+        <div class="card">
+            <form id="aml-form">
+                <label for="aml-address">Адрес кошелька</label>
+                <div class="input-group">
+                    <input type="text" id="aml-address" autocomplete="off" autocapitalize="none" spellcheck="false">
+                </div>
+                <button type="submit" id="aml-check" class="btn">Проверить</button>
+            </form>
+            <p id="aml-result" role="status"></p>
+            <button type="button" id="aml-retry" class="detail-dismiss" hidden>Проверить другой адрес</button>
+        </div>
+    </section>
+
     <!-- Вкладка 3: Профиль -->
     <div id="tab-profile" class="tab-content">
         <h1 style="text-align: center; margin-top: 20px; font-size: 20px;">Настройки</h1>
@@ -526,6 +546,9 @@
         </button>
         <button type="button" class="nav-item" onclick="switchTab('clean', this)">
             <span class="nav-icon clean-nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10m-5 0h7l1.5 4h-10L8 10Zm-1.5 4L5 20h13l-1.5-6M10 17l-.5 3m4-3 .5 3m4-14v4m-2-2h4"/></svg></span><span>Чистка</span>
+        </button>
+        <button type="button" class="nav-item" onclick="switchTab('aml', this)">
+            <span class="nav-icon" aria-hidden="true">✓</span><span>AML</span>
         </button>
         <button type="button" class="nav-item" onclick="switchTab('profile', this)">
             <span class="nav-icon" aria-hidden="true">👤</span><span>Профиль</span>
@@ -837,6 +860,61 @@
                 calculate();
             }
         }
+
+        const amlForm = document.getElementById('aml-form');
+        const amlAddress = document.getElementById('aml-address');
+        const amlCheck = document.getElementById('aml-check');
+        const amlResult = document.getElementById('aml-result');
+        const amlRetry = document.getElementById('aml-retry');
+        const amlUnavailable = 'Сервис AML временно недоступен. Попробуйте позже.';
+
+        amlForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (amlCheck.disabled) return;
+            if (!tg.initData) {
+                amlResult.textContent = 'Откройте Mini App заново через Telegram.';
+                return;
+            }
+
+            amlCheck.disabled = true;
+            amlAddress.readOnly = true;
+            amlRetry.hidden = true;
+            amlResult.textContent = 'Проверяем адрес…';
+            try {
+                const response = await fetch('/api/aml/check', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData
+                    },
+                    body: JSON.stringify({ address: amlAddress.value.trim() })
+                });
+                if (response.ok) {
+                    amlResult.textContent = await response.text();
+                } else {
+                    const error = await response.json();
+                    amlResult.textContent = typeof error.detail === 'string' ? error.detail : amlUnavailable;
+                }
+            } catch {
+                amlResult.textContent = amlUnavailable;
+            } finally {
+                amlCheck.disabled = false;
+                amlAddress.readOnly = false;
+                amlRetry.hidden = false;
+            }
+        });
+
+        amlAddress.addEventListener('input', () => {
+            amlResult.textContent = '';
+            amlRetry.hidden = true;
+        });
+
+        amlRetry.addEventListener('click', () => {
+            amlForm.reset();
+            amlResult.textContent = '';
+            amlRetry.hidden = true;
+            amlAddress.focus();
+        });
 
         let orderFilter = 'all';
         let loadedOrders = [];
