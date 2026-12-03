@@ -1,7 +1,11 @@
 import hmac
 import json
+import math
 import os
+import re
 import time
+from datetime import datetime, timedelta, timezone
+from typing import Literal
 from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qsl
@@ -19,7 +23,18 @@ from wallet_address import valid_currency_address, valid_wallet_address
 
 from bot import (
     ALLOWED,
+    ALLOWED_SELL_CRYPTO,
+    CRYPTO_NETWORKS,
+    SELL_METHOD_CARD,
+    SELL_METHOD_QR,
+    STATUS_EXPIRED,
     STATUS_PENDING,
+    STATUS_SELL_CHECKING,
+    _sell_calculate,
+    get_conn,
+    get_settings,
+    is_sell_order_expired,
+    submit_pending_order,
     SWAP_NO_ASSETS,
     is_crypto_swap,
     get_effective_exchange_rates,
@@ -54,6 +69,35 @@ class OrderRequest(BaseModel):
     amount: float = Field(..., gt=0)
     wallet_address: str = Field(..., min_length=8)
 
+class SaleQuoteRequest(BaseModel):
+    currency: str
+    network: str
+    amount_mode: Literal["crypto", "fiat"] = "crypto"
+    amount: float = Field(..., gt=0, allow_inf_nan=False)
+
+
+class SaleOrderRequest(SaleQuoteRequest):
+    payment_method: Literal["card", "qr"]
+    wallet_address: str = Field(default="", max_length=120)
+    quoted_rate: float = Field(..., gt=0, allow_inf_nan=False)
+    quoted_commission: float = Field(..., ge=0, lt=100, allow_inf_nan=False)
+
+
+SALE_METHODS = {"card": SELL_METHOD_CARD, "qr": SELL_METHOD_QR}
+SALE_DEPOSIT_UNAVAILABLE = "Реквизиты для депозита в выбранной сети временно недоступны."
+
+
+def sale_deposit_details(currency: str, network: str) -> Optional[tuple[str, Optional[str]]]:
+    # Оператор задаёт подтверждённые реквизиты для каждой пары актив–сеть.
+    # Например, ASTRAL_SELL_USDT_TRC20_ADDRESS и ASTRAL_SELL_USDT_TRC20_MEMO.
+    prefix = f"ASTRAL_SELL_{currency}_{network.upper()}"
+    address = os.getenv(f"{prefix}_ADDRESS", "").strip()
+    if not address or not valid_wallet_address(address, network):
+        return None
+    memo = os.getenv(f"{prefix}_MEMO", "").strip() or None
+    return address, memo
+
+
 class AmlCheckRequest(BaseModel):
     address: str
 
@@ -74,7 +118,19 @@ def index() -> FileResponse:
 
 @app.get("/api/config")
 def config() -> Dict[str, Any]:
-    return {"allowed": list(ALLOWED)}
+    return {
+        "allowed": list(ALLOWED),
+        "sale": {
+            "networks": {
+                currency: [
+                    {"name": network, "deposit_available": sale_deposit_details(currency, network) is not None}
+                    for network in CRYPTO_NETWORKS[currency]
+                ]
+                for currency in ALLOWED_SELL_CRYPTO
+            },
+            "payment_methods": SALE_METHODS,
+        },
+    }
 
 
 @app.get("/api/rates")
@@ -100,6 +156,8 @@ def create_order(payload: OrderRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Неверная валюта.")
     if from_currency == to_currency:
         raise HTTPException(status_code=400, detail="Валюты должны отличаться.")
+    if to_currency == "RUB":
+        raise HTTPException(status_code=400, detail="Для продажи используйте актуальную форму Mini App.")
 
     if to_currency != "RUB" and not valid_currency_address(payload.wallet_address.strip(), to_currency):
         raise HTTPException(status_code=400, detail=f"Некорректный адрес для {to_currency}.")
@@ -154,6 +212,122 @@ def miniapp_order_owner(init_data: Optional[str]) -> int:
     return user_id
 
 
+def sale_quote(payload: SaleQuoteRequest) -> Dict[str, Any]:
+    currency = payload.currency.strip().upper()
+    if currency not in ALLOWED_SELL_CRYPTO or payload.network not in CRYPTO_NETWORKS[currency]:
+        raise HTTPException(status_code=400, detail="Выберите поддерживаемую криптовалюту и сеть.")
+
+    try:
+        amount, total, rate, commission = _sell_calculate(currency, payload.amount_mode, payload.amount)
+        minimum = float(get_settings()["min_amount_withdraw_rub"])
+        if not math.isfinite(minimum) or minimum < 0:
+            raise ValueError("Invalid minimum payout")
+    except (requests.RequestException, KeyError, TypeError, ValueError, ArithmeticError) as exc:
+        raise HTTPException(status_code=503, detail="Расчёт продажи временно недоступен.") from exc
+    if not all(math.isfinite(value) and value > 0 for value in (amount, total)):
+        raise HTTPException(status_code=400, detail="Укажите другую сумму продажи.")
+
+    return {
+        "from_currency": currency,
+        "to_currency": "RUB",
+        "network": payload.network,
+        "amount": amount,
+        "total": total,
+        "rate": rate,
+        "commission_percent": commission,
+        "minimum_payout": minimum,
+    }
+
+
+@app.post("/api/sell/quote")
+def quote_sale(payload: SaleQuoteRequest) -> Dict[str, Any]:
+    return sale_quote(payload)
+
+
+def sale_owner(init_data: Optional[str]) -> int:
+    telegram_id = miniapp_order_owner(init_data)
+    if is_user_blocked(telegram_id):
+        raise HTTPException(status_code=403, detail="Аккаунт заблокирован.")
+    return telegram_id
+
+
+@app.post("/api/sell/orders")
+def create_sale_order(
+    payload: SaleOrderRequest,
+    response: Response,
+    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
+) -> Dict[str, Any]:
+    telegram_id = sale_owner(telegram_init_data)
+    currency = payload.currency.strip().upper()
+    if currency not in ALLOWED_SELL_CRYPTO or payload.network not in CRYPTO_NETWORKS[currency]:
+        raise HTTPException(status_code=400, detail="Выберите поддерживаемую криптовалюту и сеть.")
+    deposit = sale_deposit_details(currency, payload.network)
+    if deposit is None:
+        raise HTTPException(status_code=503, detail=SALE_DEPOSIT_UNAVAILABLE)
+
+    wallet = payload.wallet_address.strip()
+    if payload.payment_method == "card":
+        if len(re.sub(r"\D", "", wallet)) < 10:
+            raise HTTPException(status_code=400, detail="Укажите номер карты или телефон СБП и банк.")
+    else:
+        wallet = "QR-код в банкомате"
+
+    quote = sale_quote(payload)
+    if quote["total"] < quote["minimum_payout"]:
+        raise HTTPException(status_code=400, detail=f"Минимальная выплата {quote['minimum_payout']:g} RUB.")
+    if (payload.quoted_rate, payload.quoted_commission) != (quote["rate"], quote["commission_percent"]):
+        raise HTTPException(status_code=409, detail="Условия изменились. Проверьте и подтвердите новый расчёт.")
+
+    register_user(telegram_id)
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=60)).isoformat()
+    address, memo = deposit
+    method = SALE_METHODS[payload.payment_method]
+    order_id = save_order(
+        telegram_id=telegram_id,
+        from_currency=currency,
+        to_currency="RUB",
+        amount=quote["amount"],
+        rate=quote["rate"],
+        total=quote["total"],
+        wallet_address=wallet,
+        order_type="sell",
+        network=payload.network,
+        payment_method=method,
+        expires_at=expires_at,
+        deposit_address=address,
+        deposit_memo=memo,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        **quote, "id": order_id, "status": STATUS_PENDING, "payment_method": method,
+        "expires_at": expires_at, "deposit_address": address, "deposit_memo": memo,
+    }
+
+
+@app.post("/api/sell/orders/{order_id}/sent")
+def report_sale_sent(
+    order_id: int,
+    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
+) -> Dict[str, str]:
+    telegram_id = sale_owner(telegram_init_data)
+    if not 0 < order_id < 2**63:
+        raise HTTPException(status_code=404, detail="Заявка не найдена.")
+
+    with get_conn() as conn:
+        row = conn.execute(
+            """SELECT status FROM orders WHERE id = ? AND telegram_id = ?
+               AND order_type = 'sell' AND deposit_address IS NOT NULL AND expires_at IS NOT NULL""",
+            (order_id, telegram_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена.")
+    if row[0] == STATUS_SELL_CHECKING or submit_pending_order(order_id, telegram_id, "sell"):
+        return {"status": STATUS_SELL_CHECKING}
+    if is_sell_order_expired(order_id):
+        raise HTTPException(status_code=409, detail="Срок отправки по заявке истёк.")
+    raise HTTPException(status_code=409, detail="Заявка больше не ожидает перевод. Проверьте её статус.")
+
+
 @app.post("/api/aml/check", response_class=PlainTextResponse)
 async def aml_check(
     payload: AmlCheckRequest,
@@ -184,20 +358,36 @@ async def aml_check(
 
 
 @app.get("/api/my_orders")
-def get_my_orders(telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
+def get_my_orders(
+    response: Response,
+    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
+):
     from bot import get_user_orders
-    orders = get_user_orders(miniapp_order_owner(telegram_init_data), limit=20)
+    telegram_id = miniapp_order_owner(telegram_init_data)
+    blocked = is_user_blocked(telegram_id)
+    orders = get_user_orders(telegram_id, limit=20, include_sale_details=True)
+    now = datetime.now(timezone.utc)
     result = []
     for row in orders:
-        result.append({
-            "id": row[0],
-            "from_currency": row[1],
-            "to_currency": row[2],
-            "amount": row[3],
-            "total": row[5],
-            "status": row[7],
-            "created_at": row[8]
-        })
+        order_id, currency, target, amount, _, total, _, status, created_at, order_type, network, method, expiry, address, memo = row
+        order = {
+            "id": order_id, "from_currency": currency, "to_currency": target,
+            "amount": amount, "total": total, "status": status, "created_at": created_at,
+        }
+        if order_type == "sell":
+            order.update(network=network, payment_method=method, expires_at=expiry)
+            if status == STATUS_PENDING and expiry:
+                try:
+                    deadline = datetime.fromisoformat(expiry)
+                except ValueError:
+                    deadline = None
+                if deadline is not None and deadline.tzinfo is not None:
+                    if deadline < now:
+                        order["status"] = STATUS_EXPIRED
+                    elif address and not blocked:
+                        order.update(deposit_address=address, deposit_memo=memo)
+        result.append(order)
+    response.headers["Cache-Control"] = "no-store"
     return {"orders": result}
 
 @app.get("/api/avatar")

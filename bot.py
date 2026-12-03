@@ -617,6 +617,8 @@ def init_db() -> None:
         _ensure_column(conn, "orders", "receipt_file_id", "TEXT")
         _ensure_column(conn, "orders", "tx_hash", "TEXT")
         _ensure_column(conn, "orders", "expires_at", "TEXT")
+        _ensure_column(conn, "orders", "deposit_address", "TEXT")
+        _ensure_column(conn, "orders", "deposit_memo", "TEXT")
 
         cur.execute("SELECT COUNT(*) FROM settings")
         if cur.fetchone()[0] == 0:
@@ -634,6 +636,10 @@ def save_order(
     order_type: str = "swap",
     network: str = None,
     payment_method: str = None,
+    *,
+    expires_at: Optional[str] = None,
+    deposit_address: Optional[str] = None,
+    deposit_memo: Optional[str] = None,
 ) -> int:
     now = datetime.now(timezone.utc).isoformat()
     with get_conn() as conn:
@@ -642,13 +648,15 @@ def save_order(
             """
             INSERT INTO orders (
                 telegram_id, from_currency, to_currency, amount, rate, total,
-                wallet_address, status, created_at, updated_at, order_type, network, payment_method
+                wallet_address, status, created_at, updated_at, order_type, network, payment_method,
+                expires_at, deposit_address, deposit_memo
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 telegram_id, from_currency, to_currency, amount, rate, total,
                 wallet_address, STATUS_PENDING, now, now, order_type, network, payment_method,
+                expires_at, deposit_address, deposit_memo,
             ),
         )
         conn.commit()
@@ -762,10 +770,11 @@ def expire_overdue_sell_orders() -> List[Tuple[int, int]]:
                 exp_dt = datetime.fromisoformat(exp_str)
                 if now_dt > exp_dt:
                     cur.execute(
-                        "UPDATE orders SET status = ?, updated_at = ? WHERE id = ?",
-                        (STATUS_EXPIRED, now_iso, oid),
+                        "UPDATE orders SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
+                        (STATUS_EXPIRED, now_iso, oid, STATUS_PENDING),
                     )
-                    expired_list.append((int(oid), int(tg_id)))
+                    if cur.rowcount == 1:
+                        expired_list.append((int(oid), int(tg_id)))
             except ValueError:
                 continue
 
@@ -1135,12 +1144,13 @@ def set_user_blocked(telegram_id: int, blocked: bool) -> bool:
     return True
 
 
-def get_user_orders(telegram_id: int, limit: int = 10) -> List[Tuple]:
+def get_user_orders(telegram_id: int, limit: int = 10, *, include_sale_details: bool = False) -> List[Tuple]:
     with get_conn() as conn:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT id, from_currency, to_currency, amount, rate, total, wallet_address, status, created_at
+            SELECT id, from_currency, to_currency, amount, rate, total, wallet_address, status, created_at,
+                   order_type, network, payment_method, expires_at, deposit_address, deposit_memo
             FROM orders
             WHERE telegram_id = ?
             ORDER BY id DESC
@@ -1148,7 +1158,8 @@ def get_user_orders(telegram_id: int, limit: int = 10) -> List[Tuple]:
             """,
             (telegram_id, limit),
         )
-        return cur.fetchall()
+        rows = cur.fetchall()
+        return rows if include_sale_details else [row[:9] for row in rows]
 
 
 def delete_completed_orders(telegram_id: int) -> int:

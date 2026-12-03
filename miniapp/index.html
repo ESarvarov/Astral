@@ -368,6 +368,22 @@
             </div>
             <p id="exchange-mode-note" class="exchange-note" role="status" hidden></p>
             <div id="exchange-fields">
+            <div class="input-group">
+                <label for="sale-network">Сеть отправки</label>
+                <select id="sale-network"></select>
+                <p id="sale-availability" class="exchange-note" role="status">Проверяем доступность реквизитов…</p>
+            </div>
+            <div class="input-group">
+                <label for="sale-payment">Способ выплаты</label>
+                <select id="sale-payment"></select>
+            </div>
+            <div class="input-group">
+                <label for="sale-amount-mode">Указать</label>
+                <select id="sale-amount-mode">
+                    <option value="crypto">Сумму криптовалюты</option>
+                    <option value="fiat">Сумму к получению в RUB</option>
+                </select>
+            </div>
             <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">Отдаете</div>
 
             <!-- Кастомный селект для ОТДАЕТЕ -->
@@ -391,8 +407,8 @@
                     <div class="dropdown-item" onclick="selectCurrency('from', 'ETH', 'Ethereum (ETH)', 'https://assets.coingecko.com/coins/images/279/large/ethereum.png')">
                         <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" class="dropdown-icon"> Ethereum (ETH)
                     </div>
-                    <div class="dropdown-item" onclick="selectCurrency('from', 'USDT', 'USDT (TRC20)', 'https://assets.coingecko.com/coins/images/325/large/Tether.png')">
-                        <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="dropdown-icon"> USDT (TRC20)
+                    <div class="dropdown-item" onclick="selectCurrency('from', 'USDT', 'USDT', 'https://assets.coingecko.com/coins/images/325/large/Tether.png')">
+                        <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="dropdown-icon"> USDT
                     </div>
                 </div>
                 <input type="number" id="amount-to-send" placeholder="0.00">
@@ -413,7 +429,7 @@
                             <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
                         </svg>
                         
-                        <span id="to-currency-label">Сбер RUB</span>
+                        <span id="to-currency-label">RUB</span>
                     </div>
                     <div class="arrow-wrapper">
                         <span class="arrow-label">Выбор валюты</span>
@@ -423,24 +439,26 @@
                     </div>
                 </div>
                 <div id="to-dropdown" class="custom-dropdown">
-                    <div class="dropdown-item" onclick="selectCurrency('to', 'RUB', 'Сбер RUB', 'SVG_RUB')">
+                    <div class="dropdown-item" onclick="selectCurrency('to', 'RUB', 'RUB', 'SVG_RUB')">
                         <svg class="dropdown-icon" viewBox="0 0 100 100">
                             <circle cx="50" cy="50" r="50" fill="#1b8a5a" />
                             <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
-                        </svg> Сбер RUB
+                        </svg> RUB
                     </div>
                 </div>
                 <input type="number" id="amount-to-receive" placeholder="0.00" readonly>
             </div>
 
-            <div class="input-group" style="margin-top: 15px;">
-                <input type="text" id="wallet-address" aria-label="Реквизиты для выплаты" placeholder="Реквизиты для выплаты в рублях" style="font-size: 15px;">
+            <div class="input-group" id="sale-payout-details" style="margin-top: 15px;">
+                <label for="wallet-address">Реквизиты для выплаты</label>
+                <input type="text" id="wallet-address" maxlength="120" autocomplete="off" placeholder="Номер карты или телефон СБП и банк" style="font-size: 15px;">
             </div>
 
             <div class="rate-row">
                 <span>Курс обмена:</span>
                 <strong id="current-rate">Загрузка...</strong>
             </div>
+            <p id="sale-quote-note" class="exchange-note" role="status"></p>
 
             <button class="btn" id="submit-btn" disabled>Проверить условия</button>
             </div>
@@ -657,8 +675,10 @@
             if (type === 'from') {
                 currentFromCurrency = value;
                 document.getElementById('from-currency-label').innerText = label;
-                document.getElementById('from-currency-icon').src = iconUrl;
-                document.getElementById('from-currency-icon').style.display = 'inline-block';
+                const icon = document.getElementById('from-currency-icon');
+                if (iconUrl) icon.src = iconUrl;
+                icon.style.display = iconUrl ? 'inline-block' : 'none';
+                updateSaleNetworks();
             } else {
                 currentToCurrency = value;
                 document.getElementById('to-currency-label').innerText = label;
@@ -719,6 +739,7 @@
 
         function goToExchange() {
             switchTab('exchange', document.getElementById('nav-home'));
+            void loadSaleConfig();
         }
 
         function showDetails(title, lines, actionLabel, action) {
@@ -741,9 +762,9 @@
 
         function showExchangeInfo() {
             showDetails('Условия обмена', [
-                'В Mini App доступен расчёт продажи BTC, ETH и USDT (TRC20) за рубли.',
-                'После ввода суммы и реквизитов можно проверить условия перед отправкой заявки.',
-                'Итоговый курс рассчитывается при создании заявки.'
+                'При продаже за рубли выберите сеть отправки и способ выплаты.',
+                'Перед созданием заявки проверьте сумму, курс и комиссию.',
+                'Когда реквизиты для депозита доступны, на отправку криптовалюты даётся 60 минут.'
             ], 'Открыть обмен', goToExchange);
         }
 
@@ -780,84 +801,221 @@
                         }) + ' ₽'
                         : '— ₽';
                 }
-                calculate();
             } catch (e) {
                 console.error("Ошибка загрузки курсов:", e);
-                if(rateText) rateText.innerText = "Ошибка сети";
             }
+        }
+
+        const saleNetwork = document.getElementById('sale-network');
+        const salePayment = document.getElementById('sale-payment');
+        const saleAmountMode = document.getElementById('sale-amount-mode');
+        const saleAvailability = document.getElementById('sale-availability');
+        const saleQuoteNote = document.getElementById('sale-quote-note');
+        const depositUnavailable = 'Реквизиты для депозита в выбранной сети временно недоступны.';
+        let saleConfig;
+        let saleConfigLoading = false;
+        let quoteTimer;
+        let quoteRevision = 0;
+        let currentQuote = null;
+        const reportingSales = new Set();
+
+        async function loadSaleConfig() {
+            if (saleConfigLoading) return;
+            saleConfigLoading = true;
+            try {
+                const response = await fetch('/api/config', { cache: 'no-store' });
+                if (!response.ok) throw new Error();
+                const { sale } = await response.json();
+                if (!sale?.networks || !sale.payment_methods) throw new Error();
+                const previousMethod = salePayment.value;
+                saleConfig = sale;
+                salePayment.replaceChildren(...Object.entries(sale.payment_methods).map(
+                    ([code, name]) => new Option(name, code)
+                ));
+                if (previousMethod in sale.payment_methods) salePayment.value = previousMethod;
+                const dropdown = document.getElementById('from-dropdown');
+                dropdown.querySelectorAll('[data-extra-sale-asset]').forEach(item => item.remove());
+                for (const currency of Object.keys(sale.networks)) {
+                    if (['BTC', 'ETH', 'USDT'].includes(currency)) continue;
+                    const item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'dropdown-item detail-dismiss';
+                    item.dataset.extraSaleAsset = '';
+                    item.textContent = currency;
+                    item.addEventListener('click', () => selectCurrency('from', currency, currency, ''));
+                    dropdown.append(item);
+                }
+                updateSaleNetworks();
+                updateSaleReview();
+                calculate();
+            } catch {
+                saleConfig = null;
+                saleAvailability.textContent = 'Не удалось проверить доступность. Откройте форму обмена заново.';
+                calculate();
+            } finally {
+                saleConfigLoading = false;
+            }
+        }
+
+        function updateSaleNetworks() {
+            const previous = saleNetwork.value;
+            const networks = saleConfig?.networks[currentFromCurrency] || [];
+            saleNetwork.replaceChildren(...networks.map(({ name, deposit_available }) =>
+                new Option(deposit_available ? name : `${name} · депозит недоступен`, name)
+            ));
+            if (networks.some(network => network.name === previous)) saleNetwork.value = previous;
+            else if (networks.length > 1) saleNetwork.value = networks.find(network => network.deposit_available)?.name || networks[0].name;
+        }
+
+        function saleDepositAvailable() {
+            return saleConfig?.networks[currentFromCurrency]?.find(network => network.name === saleNetwork.value)?.deposit_available;
+        }
+
+        function updateSaleReview() {
+            const card = salePayment.value === 'card';
+            document.getElementById('sale-payout-details').hidden = Boolean(salePayment.value) && !card;
+            const validPayout = !card || payoutInput.value.trim().replace(/\D/g, '').length >= 10;
+            submitBtn.disabled = submitting || !user || !tg.initData || !salePayment.value || !validPayout ||
+                !currentQuote || currentQuote.total < currentQuote.minimum_payout;
         }
 
         function calculate() {
-            const amount = parseFloat(amountInput.value) || 0;
-            const from = currentFromCurrency;
-            const to = currentToCurrency;
-
-            if (from !== 'RUB' && to !== 'RUB') {
-                receiveInput.value = '';
-                rateText.innerText = 'Сейчас нет доступных криптовалют для Swap';
-                submitBtn.disabled = true;
-                return;
+            clearTimeout(quoteTimer);
+            const revision = ++quoteRevision;
+            currentQuote = null;
+            updateSaleReview();
+            if (saleConfig) {
+                saleAvailability.textContent = saleDepositAvailable() ? '' : depositUnavailable;
             }
-            submitBtn.disabled = true;
+            const fiat = saleAmountMode.value === 'fiat';
+            amountInput.readOnly = fiat;
+            receiveInput.readOnly = !fiat;
+            const input = fiat ? receiveInput : amountInput;
+            const output = fiat ? amountInput : receiveInput;
+            output.value = '';
+            saleQuoteNote.textContent = '';
+            rateText.textContent = '—';
+            const amount = Number(input.value);
+            if (!saleConfig || !saleNetwork.value || currentToCurrency !== 'RUB' || !Number.isFinite(amount) || amount <= 0) return;
+            const draft = {
+                currency: currentFromCurrency, network: saleNetwork.value,
+                amount_mode: saleAmountMode.value, amount
+            };
+            rateText.textContent = 'Рассчитываем…';
+            quoteTimer = setTimeout(async () => {
+                try {
+                    const quote = await saleRequest('/api/sell/quote', draft);
+                    if (revision !== quoteRevision) return;
+                    currentQuote = { ...quote, draft };
+                    output.value = fiat ? quote.amount : quote.total.toFixed(2);
+                    rateText.textContent = `1 ${quote.from_currency} = ${formatAmount(quote.rate)} RUB`;
+                    saleQuoteNote.textContent = `Комиссия ${formatAmount(quote.commission_percent)}%. Минимальная выплата ${formatAmount(quote.minimum_payout)} RUB.`;
+                    updateSaleReview();
+                } catch (error) {
+                    if (revision !== quoteRevision) return;
+                    rateText.textContent = '—';
+                    saleQuoteNote.textContent = error.message;
+                }
+            }, 250);
+        }
 
-            if (currentRates[from] && currentRates[to] && amount > 0) {
-                const rate = currentRates[from] / currentRates[to];
-                receiveInput.value = (amount * rate).toFixed(6);
-                rateText.innerText = `1 ${from} = ${rate.toFixed(4)} ${to}`;
-                submitBtn.disabled = submitting || !user || payoutInput.value.trim().length < 8;
-            } else {
-                receiveInput.value = '';
-                rateText.innerText = "Введите сумму";
+        async function saleRequest(path, payload) {
+            const headers = { 'X-Telegram-Init-Data': tg.initData || '' };
+            const options = { method: 'POST', headers };
+            if (payload) {
+                headers['Content-Type'] = 'application/json';
+                options.body = JSON.stringify(payload);
             }
+            const response = await fetch(path, options);
+            const result = await response.json();
+            if (!response.ok) {
+                const message = typeof result.detail === 'string' ? result.detail : 'Проверьте данные продажи.';
+                throw Object.assign(new Error(message), { status: response.status });
+            }
+            return result;
         }
 
         amountInput.addEventListener('input', calculate);
-        payoutInput.addEventListener('input', calculate);
+        receiveInput.addEventListener('input', calculate);
+        saleNetwork.addEventListener('change', calculate);
+        saleAmountMode.addEventListener('change', calculate);
+        salePayment.addEventListener('change', updateSaleReview);
+        payoutInput.addEventListener('input', updateSaleReview);
 
         submitBtn.addEventListener('click', () => {
             if (submitBtn.disabled) return;
-            const order = {
-                telegram_id: userId,
-                from_currency: currentFromCurrency,
-                to_currency: currentToCurrency,
-                amount: Number(amountInput.value),
-                total: Number(receiveInput.value),
-                wallet_address: payoutInput.value.trim()
-            };
-            showDetails('Проверьте условия', [
-                ...orderLines(order),
-                `Реквизиты: ${order.wallet_address}`,
-                'Итоговый курс рассчитывается при создании заявки.'
-            ], 'Создать заявку', () => submitOrder(order));
+            const quote = currentQuote;
+            const method = salePayment.value;
+            const wallet = method === 'card' ? payoutInput.value.trim() : '';
+            const canCreate = saleDepositAvailable();
+            const lines = [
+                `Отправляете ${quote.amount} ${quote.from_currency}. Сеть ${quote.network}.`,
+                `К выплате ${quote.total.toFixed(2)} RUB.`,
+                saleConfig.payment_methods[method],
+                `Курс 1 ${quote.from_currency} = ${formatAmount(quote.rate)} RUB. Комиссия ${formatAmount(quote.commission_percent)}%.`
+            ];
+            if (wallet) lines.push(`Реквизиты для выплаты: ${wallet}`);
+            if (!canCreate) lines.push(depositUnavailable);
+            showDetails('Проверьте условия продажи', lines, 'Создать заявку', canCreate ? () => submitOrder({
+                ...quote.draft, payment_method: method, wallet_address: wallet,
+                quoted_rate: quote.rate, quoted_commission: quote.commission_percent
+            }) : null);
         });
 
         async function submitOrder(order) {
             if (submitting) return;
             submitting = true;
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Отправка…';
+            updateSaleReview();
+            submitBtn.textContent = 'Создаём заявку…';
             try {
-                const response = await fetch('/api/order', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(order)
-                });
-
-                const result = await response.json();
-                if (!response.ok) throw new Error(result.detail || 'Ошибка');
-
-                tg.showAlert(`Заявка #${result.order_id} успешно создана!`);
-                
+                const result = await saleRequest('/api/sell/orders', order);
                 amountInput.value = '';
                 receiveInput.value = '';
-                document.getElementById('wallet-address').value = '';
-                calculate();
+                payoutInput.value = '';
+                showSaleDeposit(result);
             } catch (error) {
                 tg.showAlert(error.message);
+                if (error.status === 503) void loadSaleConfig();
             } finally {
                 submitting = false;
                 submitBtn.textContent = 'Проверить условия';
                 calculate();
+            }
+        }
+
+        function showSaleDeposit(order) {
+            const deadline = new Date(order.expires_at);
+            if (deadline.getTime() <= Date.now()) {
+                showDetails(`Заявка #${order.id}`, ['Срок отправки по заявке истёк.']);
+                return;
+            }
+            const lines = [
+                `К отправке ${order.amount} ${order.from_currency}. Сеть ${order.network}.`,
+                `Адрес депозита: ${order.deposit_address}`,
+                `Отправьте в течение 60 минут после выдачи адреса, до ${deadline.toLocaleString('ru-RU')}.`
+            ];
+            if (order.deposit_memo) lines.splice(2, 0, `Тег или Memo: ${order.deposit_memo}`);
+            const busy = reportingSales.has(order.id);
+            showDetails(`Заявка #${order.id}`, lines, 'Я отправил криптовалюту', busy ? null : () => reportSaleSent(order));
+        }
+
+        async function reportSaleSent(order) {
+            if (reportingSales.has(order.id)) return;
+            reportingSales.add(order.id);
+            try {
+                const { status } = await saleRequest(`/api/sell/orders/${order.id}/sent`);
+                if (!dialog.open) showDetails(`Заявка #${order.id}`, [
+                    status, 'Информация об отправке получена. Проверяем поступление криптовалюты.'
+                ]);
+            } catch (error) {
+                tg.showAlert(error.message);
+                if (error.status == null && !dialog.open) {
+                    reportingSales.delete(order.id);
+                    showSaleDeposit(order);
+                }
+            } finally {
+                reportingSales.delete(order.id);
+                if (document.getElementById('tab-orders').classList.contains('active')) void loadOrders();
             }
         }
 
@@ -959,11 +1117,17 @@
                     span.textContent = line;
                     return span;
                 }), date);
-                card.addEventListener('click', () => showDetails(
-                    `Заявка #${order.id}`,
-                    [`Статус: ${order.status}`, ...lines, date.textContent],
-                    'Помощь по заявке', () => openSupportChat(order.id)
-                ));
+                card.addEventListener('click', () => {
+                    if (order.deposit_address) {
+                        showSaleDeposit(order);
+                        return;
+                    }
+                    const details = [`Статус: ${order.status}`, ...lines, date.textContent];
+                    if (order.network) details.push(`Сеть отправки: ${order.network}`);
+                    if (order.payment_method) details.push(`Способ выплаты: ${order.payment_method}`);
+                    showDetails(`Заявка #${order.id}`, details,
+                        'Помощь по заявке', () => openSupportChat(order.id));
+                });
                 return card;
             }));
             document.getElementById('empty-orders-title').textContent = {
