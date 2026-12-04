@@ -661,7 +661,7 @@
             <button id="chat-send-btn" class="btn" style="width: auto; margin-top: 0; padding: 12px 20px;">➤</button>
         </div>
 
-        <button onclick="endSupportChat()" style="background: none; border: none; color: #ff6b6b; margin-top: 10px; font-size: 13px; cursor: pointer;">Завершить диалог</button>
+        <button onclick="confirmEndSupportChat()" style="background: none; border: none; color: #ff6b6b; margin-top: 10px; font-size: 13px; cursor: pointer;">Завершить диалог</button>
     </div>
 
     <script>
@@ -1350,13 +1350,18 @@
             }
         });
 
+        function confirmEndSupportChat() {
+            showDetails('Завершаем диалог?', [], 'Да', endSupportChat, null, 'Нет');
+        }
+
         async function endSupportChat() {
             try {
-                await fetch('/api/ticket/close', {
+                const response = await fetch('/api/ticket/close', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ telegram_id: userId })
                 });
+                if (!response.ok) throw new Error('Ticket close failed');
                 addChatMessage('Система', 'Диалог завершен.', 'system');
                 setTimeout(() => closeSupportChat(), 1500);
             } catch (e) {

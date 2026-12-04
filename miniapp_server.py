@@ -421,8 +421,6 @@ class SwapAction(BaseModel):
 @app.post("/api/swap/step")
 def miniapp_swap_step(payload: SwapAction, telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
     owner = sale_owner(telegram_init_data)
-    if dict(parse_qsl(telegram_init_data or "")).get("chat_type", "private") != "private":
-        raise HTTPException(403, "Откройте тестовый Swap из личного чата с ботом.")
     try:
         with get_conn() as conn:
             return swap_screen(conn, owner, payload.action, payload.revision, payload.value)
