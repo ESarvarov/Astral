@@ -400,7 +400,7 @@
                 <button type="button" onclick="goToExchange('sell')">Продать</button>
                 <button type="button" onclick="goToExchange('swap')">Swap</button>
             </div>
-            <button type="button" class="home-action" onclick="openSupportChat()">
+            <button type="button" class="home-action" onclick="confirmHomeSupport()">
                 <span class="home-icon" aria-hidden="true">?</span>
                 <span><strong>Поддержка</strong><small>Связаться с оператором Astral</small></span>
                 <span class="chevron" aria-hidden="true">›</span>
@@ -867,7 +867,13 @@
             void loadSaleConfig();
         }
 
-        function showDetails(title, lines, actionLabel, action, order) {
+        function confirmHomeSupport() {
+            showDetails('Поддержка', ['Сейчас откроется чат с оператором поддержки. Начать диалог?'],
+                'Да', () => openSupportChat(), null, 'Нет');
+        }
+
+        function showDetails(title, lines, actionLabel, action, order, dismissLabel = 'Назад') {
+            dialog.querySelector('.detail-dismiss:last-child').textContent = dismissLabel;
             dialog.classList.toggle('order-sheet', Boolean(order));
             const help = document.getElementById('dialog-order-help');
             help.hidden = !order;
