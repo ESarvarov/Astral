@@ -274,15 +274,16 @@
         .clean-screen p { margin: 0; color: var(--text-muted); line-height: 1.55; font-size: 13px; }
         .clean-terms { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; }
         .clean-terms > span { color: var(--accent-primary); font-size: 18px; }
-        #nav-home .nav-icon { position: relative; }
+        #nav-home .nav-icon { position: relative; width: 48px; height: 44px; }
+        #nav-home .nav-icon svg { width: 37px; height: 37px; }
         .clean-nav-icon svg { width: 26px; height: 26px; }
         .clean-mark svg { width: 32px; height: 32px; }
-        #nav-home[aria-current="page"] .nav-icon::before, #nav-home[aria-current="page"] .nav-icon::after {
+        #nav-home .nav-icon::before, #nav-home .nav-icon::after {
             content: ""; position: absolute; inset: 1px; border: 1px solid var(--accent-primary);
             border-radius: inherit; pointer-events: none; opacity: 0;
             animation: exchange-ripple 3.2s ease-out infinite;
         }
-        #nav-home[aria-current="page"] .nav-icon::after { animation-delay: .35s; }
+        #nav-home .nav-icon::after { animation-delay: .35s; }
         @keyframes exchange-ripple {
             0% { opacity: .42; transform: scale(1); }
             48%, 100% { opacity: 0; transform: scale(1.42); }
@@ -311,7 +312,7 @@
         }
         @media (prefers-reduced-motion: reduce) {
             .bottom-nav .nav-item, .bottom-nav .nav-icon { transition: none; }
-            #nav-home[aria-current="page"] .nav-icon::before, #nav-home[aria-current="page"] .nav-icon::after { animation: none; }
+            #nav-home .nav-icon::before, #nav-home .nav-icon::after { animation: none; }
         }
         #aml-form label { display: block; margin-bottom: 8px; }
         #aml-address { font-size: 16px; }
