@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Astral Exchange</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg-main: #0f0c1b;
+            --bg-card: #1a162b;
+            --bg-input: #120f1f;
+            --text-main: #ffffff;
+            --text-muted: #9a8fb8;
+            --accent-primary: #9d4edd;
+            --accent-hover: #c77dff;
+            --accent-secondary: #00f5d4;
+            --border-color: #2d2447;
+            --bg-gradient: radial-gradient(circle at top right, #1a103c, #0f0c1b 70%);
+        }
+        body.light-theme {
+            --bg-main: #f4f4f9;
+            --bg-card: #ffffff;
+            --bg-input: #f0f0f5;
+            --text-main: #1a162b;
+            --text-muted: #6b6b7b;
+            --accent-primary: #9d4edd;
+            --accent-hover: #7b2cbf;
+            --accent-secondary: #00b894;
+            --border-color: #e0e0e6;
+            --bg-gradient: radial-gradient(circle at top right, #e8e0f5, #f4f4f9 70%);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body {
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            /* Увеличиваем верхний отступ до 100px, чтобы точно не перекрывало */
+            padding: 100px 16px 90px 16px; 
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            overscroll-behavior-y: none;
+        }
+        .tgme_page_extra, .tgme_page_icon, #tgme_page_additional { display: none !important; }
+        .tab-content { display: none; flex-direction: column; gap: 16px; }
+        .tab-content.active { display: flex; }
+        .header {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            margin-top: 0px;
+            margin-bottom: 0px;
+            text-align: center;
+        }
+        .avatar { width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--accent-primary); box-shadow: 0 0 10px rgba(157, 78, 221, 0.5); object-fit: cover; }
+        .card { background: var(--bg-card); border-radius: 16px; padding: 16px; border: 1px solid var(--border-color); position: relative; overflow: visible; box-shadow: inset 0 0 20px rgba(0,0,0,0.2); }
+        .card::before {
+            content: '';
+            position: absolute;
+            top: -20px; right: -20px;
+            width: 60px; height: 60px;
+            background: radial-gradient(circle, rgba(157, 78, 221, 0.2) 0%, transparent 70%);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        .service-card { transition: all 0.3s ease; cursor: pointer; }
+        .service-card:hover { border-color: var(--accent-primary) !important; box-shadow: 0 0 20px rgba(157, 78, 221, 0.4) !important; transform: translateY(-2px); }
+        .service-card:active { transform: scale(0.98); border-color: var(--accent-secondary) !important; box-shadow: 0 0 25px rgba(0, 245, 212, 0.3) !important; }
+        .input-group { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; margin-bottom: 10px; transition: 0.3s; position: relative; }
+        .input-group:focus-within { border-color: var(--accent-primary); box-shadow: 0 0 10px rgba(157, 78, 221, 0.2); }
+        .currency-select {
+            display: flex;
+            justify-content: space-between;
+            /* Меняем center на flex-start, чтобы прижать к верху, 
+               либо оставляем center, но убираем лишние отступы у wrapper */
+            align-items: center; 
+            cursor: pointer;
+            margin-bottom: 8px;
+            padding: 4px 0;
+        }
+
+        .arrow-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            /* Убираем жесткий gap, чтобы не раздувать высоту */
+            gap: 0px; 
+        }
+
+        .arrow-label {
+            font-size: 8px; 
+            color: var(--accent-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.2px; 
+            opacity: 0.8;
+            font-weight: 600;
+            white-space: nowrap; 
+            /* Делаем небольшой отступ снизу, чтобы текст не прилипал к стрелке */
+            margin-bottom: -2px; 
+        }
+        .arrow-label {
+            font-size: 8px; /* Чуть уменьшили */
+            color: var(--accent-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.2px; /* Уменьшили расстояние между буквами */
+            opacity: 0.8;
+            font-weight: 600;
+            white-space: nowrap; /* Запрещаем перенос строки */
+        }
+        .dropdown-arrow {
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: none;
+            filter: drop-shadow(0 0 5px rgba(0, 245, 212, 0.6));
+        }
+        .animated-arrow { animation: bounce 2s infinite; }
+        .currency-select.open .animated-arrow {
+            animation: none;
+            transform: rotate(180deg);
+            filter: drop-shadow(0 0 8px rgba(157, 78, 221, 0.8));
+            stroke: var(--accent-primary);
+        }
+        @keyframes bounce {
+            0%, 20%, 50%, 80%, 100% { transform: translateY(0); }
+            40% { transform: translateY(-3px); }
+            60% { transform: translateY(-1.5px); }
+        }
+        .custom-dropdown {
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            margin-top: 4px;
+            z-index: 10;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            overflow: hidden;
+        }
+        .custom-dropdown.show { display: block; }
+        .dropdown-item {
+            display: flex;
+            align-items: center;
+            padding: 12px 16px;
+            font-size: 15px;
+            color: var(--text-main);
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .dropdown-item:hover, .dropdown-item:active {
+            background: rgba(157, 78, 221, 0.2);
+            color: var(--accent-primary);
+        }
+        
+        /* Стили для иконок */
+        .coin-icon-img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
+        .dropdown-icon { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-right: 10px; vertical-align: middle; }
+        
+        input[type="number"], input[type="text"] { background: transparent; border: none; color: var(--text-main); font-size: 22px; font-weight: 700; width: 100%; outline: none; }
+        input::placeholder { color: var(--text-muted); font-weight: normal; }
+        .rate-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-muted); margin-top: 4px; padding: 0 4px; }
+        .rate-row strong { color: var(--accent-secondary); }
+        .btn {
+            background: linear-gradient(135deg, var(--accent-primary) 0%, #7b2cbf 100%);
+            color: white; border: none; border-radius: 12px; padding: 16px;
+            font-size: 16px; font-weight: 700; letter-spacing: 0.5px; cursor: pointer;
+            transition: 0.3s; width: 100%; margin-top: 10px;
+            box-shadow: 0 0 15px rgba(157, 78, 221, 0.4);
+        }
+        .btn:active { transform: scale(0.98); background: var(--accent-hover); box-shadow: 0 0 25px rgba(157, 78, 221, 0.7); }
+        .btn:disabled { background: #333; color: #888; box-shadow: none; }
+        .coin-card { display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); border-radius: 12px; padding: 12px 16px; margin-bottom: 8px; border: 1px solid var(--border-color); }
+        .coin-info { display: flex; align-items: center; gap: 12px; }
+        .coin-name { font-size: 15px; font-weight: 600; }
+        .coin-price { font-size: 13px; color: var(--accent-secondary); }
+        .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 20px; color: var(--text-muted); }
+        .empty-icon { width: 64px; height: 64px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; display: flex; align-items: center; justify-content: center; margin-bottom: 16px; font-size: 24px; box-shadow: 0 0 15px rgba(157, 78, 221, 0.1); }
+        .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(26, 22, 43, 0.95); backdrop-filter: blur(10px); border-top: 1px solid var(--border-color); display: flex; justify-content: space-around; padding: 10px 0 20px 0; z-index: 100; }
+        .nav-item { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11px; cursor: pointer; transition: 0.2s; }
+        .nav-item.active { color: var(--accent-primary); text-shadow: 0 0 10px rgba(157, 78, 221, 0.6); }
+        .nav-icon { font-size: 22px; }
+        @media (min-width: 600px) {
+            body { max-width: 500px; margin: 0 auto; border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); }
+            .bottom-nav { max-width: 500px; margin: 0 auto; border-radius: 0; }
+        }
+        .exchange-modes { display: flex; gap: 8px; margin-bottom: 16px; }
+        .exchange-modes button, .detail-dismiss, .order-card {
+            color: var(--text-main); background: var(--bg-input);
+            border: 1px solid var(--border-color); border-radius: 12px;
+        }
+        .exchange-modes button { flex: 1; padding: 11px 6px; cursor: pointer; }
+        .exchange-modes [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+        .exchange-note { color: var(--text-muted); line-height: 1.5; font-size: 13px; }
+        .order-card { display: grid; width: 100%; gap: 8px; padding: 16px; text-align: left; cursor: pointer; }
+        .order-card:hover, .order-card:focus-visible { border-color: var(--accent-primary); }
+        .order-card span { font-size: 13px; }
+        .order-card time { color: var(--text-muted); font-size: 12px; }
+        .astral-dialog { position: fixed; inset: 0; margin: auto; width: min(440px, calc(100% - 32px));
+            max-height: 85dvh; padding: 20px; border-radius: 18px; border: 1px solid var(--border-color);
+            background: var(--bg-main); color: var(--text-main); overflow: auto; }
+        .astral-dialog::backdrop { background: #080612b5; backdrop-filter: blur(5px); }
+        .astral-dialog h2 { margin: 0 0 14px; font-size: 19px; }
+        .astral-dialog p { margin: 10px 0; line-height: 1.45; overflow-wrap: anywhere; }
+        .detail-dismiss { padding: 10px 14px; margin-top: 12px; cursor: pointer; }
+        .astral-dialog[open] { animation: astral-enter 160ms ease-out; }
+        @keyframes astral-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .btn:disabled { opacity: .48; cursor: default; box-shadow: none; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+        }
+        .astral-sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+        .astral-sky::before { content: ""; position: absolute; inset: -18%;
+            background: radial-gradient(ellipse at 32% 28%, #8441c153, transparent 33%),
+                radial-gradient(ellipse at 72% 67%, #3c268869, transparent 38%),
+                radial-gradient(ellipse at 63% 28%, #167a8435, transparent 26%);
+            animation: astral-drift 24s ease-in-out infinite alternate; }
+        @keyframes astral-drift { from { transform: translate(-4%, 0) rotate(-5deg); }
+            to { transform: translate(4%, 3%) rotate(9deg); } }
+        body { isolation: isolate; }
+        body.light-theme .astral-sky { opacity: .24; }
+        .bottom-nav button.nav-item { font: inherit; background: none; border: 0; cursor: pointer; min-height: 48px; }
+        .bottom-nav button.nav-item[aria-current="page"] .nav-icon {
+            background: #9d4edd24; box-shadow: 0 0 16px #9d4edd48; border-radius: 12px; }
+        .order-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+        .order-heading span { color: var(--text-muted); }
+        .order-heading[data-stage="complete"] span { color: var(--accent-secondary); }
+        .order-heading[data-stage="closed"] span { color: #ce526d; }
+        .order-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+        .order-filters button { padding: 8px 13px; margin: 0; }
+        .order-filters [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+        .profile-list { display: grid; gap: 8px; }
+        .profile-list button { width: 100%; text-align: left; margin: 0; min-height: 44px; }
+        .home-greeting { display: grid; justify-items: center; gap: 12px; padding: 18px 0 10px; text-align: center; }
+        .home-greeting h1 { margin: 0; font-size: 21px; }
+        .home-greeting .avatar { margin: 0; }
+        .home-section { display: grid; gap: 9px; }
+        .home-section h2 { margin: 0 0 3px; font-size: 12px; color: var(--text-muted); letter-spacing: .08em; }
+        .home-action { display: grid; text-align: left; align-items: center; grid-template-columns: 44px 1fr auto;
+            gap: 14px; padding: 15px; color: var(--text-main); background: var(--bg-card);
+            border: 1px solid var(--border-color); border-radius: 16px; cursor: pointer; }
+        .home-action.primary { border-color: var(--accent-primary); }
+        .home-action:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+        .home-action .home-icon { display: grid; place-items: center; width: 44px; height: 44px;
+            border-radius: 12px; background: #9d4edd24; color: var(--accent-primary); font-size: 20px; }
+        .home-action strong, .home-action small { display: block; }
+        .home-action small { margin-top: 4px; color: var(--text-muted); line-height: 1.4; }
+        .home-action .chevron { color: var(--accent-primary); font-size: 24px; }
+        .home-rates .coin-card { margin: 0; min-height: 62px; }
+        .home-rates .coin-name { color: var(--text-main); }
+        .home-rates .asset-name { color: var(--text-muted); font-size: 12px; text-align: right; }
+        .home-rates .coin-price {
+            margin-top: 3px; color: #22c55e; font: 500 14px/1.35 "JetBrains Mono", Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        body.light-theme .home-rates .coin-price { color: #16783e; }
+        .rate-symbol { display: grid; place-items: center; font-size: 19px; color: var(--text-main); }
+        .bottom-nav { left: 12px; right: 12px; bottom: max(8px, env(safe-area-inset-bottom));
+            border: 1px solid var(--border-color); border-radius: 20px; padding: 8px; max-width: 476px; }
+        body.light-theme .bottom-nav { background: var(--bg-card); }
+        .bottom-nav .nav-icon { display: grid; place-items: center; width: 34px; height: 30px; }
+        .clean-screen { font-family: "JetBrains Mono", Consolas, monospace; }
+        .clean-header { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
+        .clean-header h1 { margin: 0; font-size: 19px; }
+        .clean-header button { margin: 0; }
+        .clean-intro { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: start; }
+        .clean-intro .clean-mark { display: grid; place-items: center; height: 48px; border-radius: 15px;
+            color: var(--accent-primary); background: #9d4edd24; font-size: 24px; }
+        .clean-screen h2 { margin: 0 0 8px; font-size: 15px; }
+        .clean-screen p { margin: 0; color: var(--text-muted); line-height: 1.55; font-size: 13px; }
+        .clean-terms { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; }
+        .clean-terms > span { color: var(--accent-primary); font-size: 18px; }
+        #nav-home .nav-icon { color: var(--accent-primary); position: relative; }
+        .clean-nav-icon svg { width: 26px; height: 26px; }
+        .clean-mark svg { width: 32px; height: 32px; }
+        #nav-home .nav-icon::before, #nav-home .nav-icon::after {
+            content: ""; position: absolute; inset: 1px; border: 1px solid var(--accent-primary);
+            border-radius: inherit; pointer-events: none; opacity: 0;
+            animation: exchange-ripple 3.2s ease-out infinite;
+        }
+        #nav-home .nav-icon::after { animation-delay: .35s; }
+        @keyframes exchange-ripple {
+            0% { opacity: .42; transform: scale(1); }
+            48%, 100% { opacity: 0; transform: scale(1.42); }
+        }
+        .bottom-nav .nav-item { -webkit-tap-highlight-color: transparent; border-radius: 12px; }
+        .bottom-nav .nav-icon { border-radius: 12px; transition: background-color .18s, box-shadow .18s, color .18s; }
+        .bottom-nav .nav-item:is(:focus-visible, :active) { color: var(--accent-primary); }
+        .bottom-nav .nav-item:is(:focus-visible, :active) .nav-icon {
+            background: var(--accent-primary); color: white;
+            box-shadow: 0 0 0 3px rgba(157, 78, 221, .22), 0 0 16px rgba(157, 78, 221, .48);
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .bottom-nav .nav-item:hover { color: var(--accent-primary); }
+            .bottom-nav .nav-item:hover .nav-icon {
+                background: var(--accent-primary); color: white;
+                box-shadow: 0 0 0 3px rgba(157, 78, 221, .22), 0 0 16px rgba(157, 78, 221, .48);
+            }
+        }
+        .bottom-nav .nav-icon {
+            transition: transform .16s ease-out, background-color .18s, box-shadow .18s, color .18s;
+        }
+        .bottom-nav .nav-item:active .nav-icon {
+            transform: translateY(3px) scale(.92);
+            box-shadow: inset 0 2px 4px rgba(18, 8, 33, .38);
+            transition-duration: .06s;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .bottom-nav .nav-item, .bottom-nav .nav-icon { transition: none; }
+            #nav-home .nav-icon::before, #nav-home .nav-icon::after { animation: none; }
+        }
+        #aml-form label { display: block; margin-bottom: 8px; }
+        #aml-address { font-size: 16px; }
+        #aml-result { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+        #aml-result:not(:empty) { margin-top: 16px; }
+        .bottom-nav .nav-item { position: relative; z-index: 1; }
+        .nav-indicator {
+            position: absolute; top: 5px; bottom: 5px; left: 0;
+            width: var(--nav-width, 0px); transform: translateX(var(--nav-x, 0px));
+            border-radius: 13px; background: rgba(157, 78, 221, .12);
+            pointer-events: none; transition: transform .24s ease, width .24s ease;
+        }
+        .bottom-nav .nav-icon { box-shadow: 0 2px 0 rgba(157, 78, 221, .24); }
+        .bottom-nav .nav-item:active .nav-icon {
+            box-shadow: inset 0 2px 4px rgba(18, 8, 33, .38);
+        }
+        .tab-enter { animation: tab-enter .2s ease-out; }
+        @keyframes tab-enter { from { opacity: .7; } to { opacity: 1; } }
+        .order-progress {
+            display: flex; flex-wrap: wrap; gap: 6px; list-style: none;
+            padding: 0; margin: 0 0 12px; font-size: 11px;
+        }
+        .order-progress [role='listitem'] {
+            border: 1px solid var(--border-color); border-radius: 8px;
+            padding: 4px 7px; color: var(--text-muted);
+        }
+        .order-progress [aria-current="step"] {
+            border-color: var(--accent-primary); color: var(--accent-primary);
+        }
+        .order-progress .done { color: var(--text-main); }
+        .price-changed { animation: price-flash .75s ease-out; border-radius: 4px; }
+        @keyframes price-flash { from { background: rgba(157, 78, 221, .32); } to { background: transparent; } }
+        @media (prefers-reduced-motion: reduce) {
+            .nav-indicator { transition: none; }
+            .tab-enter, .price-changed { animation: none; }
+        }
+        .home-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .home-quick-actions button {
+            min-height: 44px; border: 1px solid var(--border-color); border-radius: 12px;
+            color: var(--text-main); background: var(--bg-card); font: inherit; cursor: pointer;
+        }
+        .home-quick-actions button:active { background: var(--bg-input); }
+        .bottom-nav .nav-icon svg {
+            width: 27px; height: 27px; fill: none; stroke: currentColor;
+            stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .astral-dialog.order-sheet {
+            inset: auto 0 0; margin: 0 auto; width: min(480px, 100%); box-sizing: border-box;
+            max-height: 82dvh; overflow-y: auto; border-radius: 20px 20px 0 0;
+            padding-bottom: max(20px, env(safe-area-inset-bottom));
+        }
+        .astral-dialog.order-sheet[open] { animation: order-sheet-enter .2s ease-out; }
+        @keyframes order-sheet-enter { from { transform: translateY(28px); opacity: .6; } to { transform: none; opacity: 1; } }
+        .loading-placeholder { display: block; border-radius: 7px; background: var(--border-color); }
+        .rate-loading .coin-price { width: 65px; height: 14px; color: transparent; background: var(--border-color); border-radius: 5px; }
+        body.light-theme .rate-loading .coin-price { color: transparent; }
+        .order-placeholder { min-height: 132px; display: grid; align-content: center; gap: 10px; }
+        .order-placeholder span { height: 12px; width: 58%; }
+        .order-placeholder span:first-child { width: 40%; }
+        .order-placeholder span:last-child { width: 30%; }
+        @media (prefers-reduced-motion: reduce) {
+            .astral-dialog.order-sheet[open] { animation: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="astral-sky" aria-hidden="true"></div>
+
+    <!-- Вкладка 1: Обмен -->
+    <div id="tab-home" class="tab-content active">
+
+        <div id="auth-warning" class="card" style="display: none; text-align: center; margin-bottom: 10px; border-color: #ff6b6b;">
+            <div style="font-size: 16px; font-weight: 700; color: #ff6b6b; margin-bottom: 8px;">⚠️ Вы не авторизованы</div>
+            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">Чтобы использовать все функции (обмен, история заявок), войдите через Telegram.</div>
+            <button class="btn" onclick="redirectToTelegram()" style="margin-top: 0; padding: 12px;">Войти через Telegram</button>
+        </div>
+
+        <header class="home-greeting">
+            <img src="https://ui-avatars.com/api/?name=Astral&background=9d4edd&color=fff&rounded=true" id="user-avatar" class="avatar" alt="">
+            <h1>Добрый день, <span id="user-name">гость</span></h1>
+        </header>
+        <section class="home-section" aria-labelledby="home-services-title">
+            <h2 id="home-services-title">Услуги</h2>
+            <div class="home-quick-actions" role="group" aria-label="Направление обмена">
+                <button type="button" onclick="goToExchange('buy')">Купить</button>
+                <button type="button" onclick="goToExchange('sell')">Продать</button>
+                <button type="button" onclick="goToExchange('swap')">Swap</button>
+            </div>
+            <button type="button" class="home-action" onclick="confirmHomeSupport()">
+                <span class="home-icon" aria-hidden="true">?</span>
+                <span><strong>Поддержка</strong><small>Связаться с оператором Astral</small></span>
+                <span class="chevron" aria-hidden="true">›</span>
+            </button>
+        </section>
+
+        <section class="home-section home-rates rate-loading" aria-labelledby="home-rates-title" aria-busy="true">
+            <h2 id="home-rates-title">Курсы Astral</h2>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <img src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="coin-icon-img" alt="">
+                    <div><div class="coin-name">BTC</div><div class="coin-price" id="price-btc">— ₽</div></div>
+                </div>
+                <span class="asset-name">Bitcoin</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" class="coin-icon-img" alt="">
+                    <div><div class="coin-name">ETH</div><div class="coin-price" id="price-eth">— ₽</div></div>
+                </div>
+                <span class="asset-name">Ethereum</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <span class="coin-icon-img rate-symbol" aria-hidden="true">Ł</span>
+                    <div><div class="coin-name">LTC</div><div class="coin-price" id="price-ltc">— ₽</div></div>
+                </div>
+                <span class="asset-name">Litecoin</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <span class="coin-icon-img rate-symbol" aria-hidden="true">◈</span>
+                    <div><div class="coin-name">XMR</div><div class="coin-price" id="price-xmr">— ₽</div></div>
+                </div>
+                <span class="asset-name">Monero</span>
+            </div>
+            <div class="coin-card">
+                <div class="coin-info">
+                    <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="coin-icon-img" alt="">
+                    <div><div class="coin-name">USDT</div><div class="coin-price" id="price-usdt">— ₽</div></div>
+                </div>
+                <span class="asset-name">Tether · TRC20</span>
+            </div>
+        </section>
+    </div>
+
+    <div id="tab-exchange" class="tab-content">
+        <header>
+            <button type="button" class="detail-dismiss" onclick="goHome()">← На главную</button>
+            <h1>Обмен</h1>
+        </header>
+        <div class="card" id="exchange-calculator">
+            <div class="exchange-modes" role="group" aria-label="Режим обмена">
+                <button type="button" data-mode="buy" aria-pressed="false">Купить</button>
+                <button type="button" data-mode="sell" aria-pressed="true">Продать</button>
+                <button type="button" data-mode="swap" aria-pressed="false">Swap</button>
+            </div>
+            <p id="exchange-mode-note" class="exchange-note" role="status" hidden></p>
+            <div id="exchange-fields">
+            <div class="input-group">
+                <label for="sale-network">Сеть отправки</label>
+                <select id="sale-network"></select>
+                <p id="sale-availability" class="exchange-note" role="status">Проверяем доступность реквизитов…</p>
+            </div>
+            <div class="input-group">
+                <label for="sale-payment">Способ выплаты</label>
+                <select id="sale-payment"></select>
+            </div>
+            <div class="input-group">
+                <label for="sale-amount-mode">Указать</label>
+                <select id="sale-amount-mode">
+                    <option value="crypto">Сумму криптовалюты</option>
+                    <option value="fiat">Сумму к получению в RUB</option>
+                </select>
+            </div>
+            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">Отдаете</div>
+
+            <!-- Кастомный селект для ОТДАЕТЕ -->
+            <div class="input-group" style="margin-bottom: 10px;">
+                <div class="currency-select" onclick="toggleDropdown('from-dropdown')">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img id="from-currency-icon" src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="coin-icon-img" alt="icon">
+                        <span id="from-currency-label">Bitcoin (BTC)</span>
+                    </div>
+                    <div class="arrow-wrapper">
+                        <span class="arrow-label">Выбор валюты</span>
+                        <svg class="dropdown-arrow animated-arrow" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </div>
+                </div>
+                <div id="from-dropdown" class="custom-dropdown">
+                    <div class="dropdown-item" onclick="selectCurrency('from', 'BTC', 'Bitcoin (BTC)', 'https://assets.coingecko.com/coins/images/1/large/bitcoin.png')">
+                        <img src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="dropdown-icon"> Bitcoin (BTC)
+                    </div>
+                    <div class="dropdown-item" onclick="selectCurrency('from', 'ETH', 'Ethereum (ETH)', 'https://assets.coingecko.com/coins/images/279/large/ethereum.png')">
+                        <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" class="dropdown-icon"> Ethereum (ETH)
+                    </div>
+                    <div class="dropdown-item" onclick="selectCurrency('from', 'USDT', 'USDT', 'https://assets.coingecko.com/coins/images/325/large/Tether.png')">
+                        <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="dropdown-icon"> USDT
+                    </div>
+                </div>
+                <input type="number" id="amount-to-send" placeholder="0.00">
+            </div>
+
+            <div style="font-size: 13px; color: var(--text-muted); margin: 15px 0 10px 0; text-transform: uppercase; letter-spacing: 1px;">Получаете</div>
+
+            <!-- Кастомный селект для ПОЛУЧАЕТЕ -->
+            <div class="input-group" style="margin-bottom: 10px;">
+                <div class="currency-select" onclick="toggleDropdown('to-dropdown')">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <!-- Скрываем обычную картинку -->
+                        <img id="to-currency-icon" src="" class="coin-icon-img" style="display: none;" alt="icon">
+                        
+                        <!-- Показываем SVG рубля по умолчанию -->
+                        <svg id="to-currency-icon-svg" class="coin-icon-img" viewBox="0 0 100 100" style="display: inline-block;">
+                            <circle cx="50" cy="50" r="50" fill="#1b8a5a" />
+                            <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
+                        </svg>
+                        
+                        <span id="to-currency-label">RUB</span>
+                    </div>
+                    <div class="arrow-wrapper">
+                        <span class="arrow-label">Выбор валюты</span>
+                        <svg class="dropdown-arrow animated-arrow" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </div>
+                </div>
+                <div id="to-dropdown" class="custom-dropdown">
+                    <div class="dropdown-item" onclick="selectCurrency('to', 'RUB', 'RUB', 'SVG_RUB')">
+                        <svg class="dropdown-icon" viewBox="0 0 100 100">
+                            <circle cx="50" cy="50" r="50" fill="#1b8a5a" />
+                            <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
+                        </svg> RUB
+                    </div>
+                </div>
+                <input type="number" id="amount-to-receive" placeholder="0.00" readonly>
+            </div>
+
+            <div class="input-group" id="sale-payout-details" style="margin-top: 15px;">
+                <label for="wallet-address">Реквизиты для выплаты</label>
+                <input type="text" id="wallet-address" maxlength="120" autocomplete="off" placeholder="Номер карты или телефон СБП и банк" style="font-size: 15px;">
+            </div>
+
+            <div class="rate-row">
+                <span>Курс обмена:</span>
+                <strong id="current-rate">Загрузка...</strong>
+            </div>
+            <p id="sale-quote-note" class="exchange-note" role="status"></p>
+
+            <button class="btn" id="submit-btn" disabled>Проверить условия</button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Вкладка 2: Заявки -->
+    <div id="tab-orders" class="tab-content">
+        <h1 style="text-align: center; margin-top: 20px; font-size: 20px;">Мои заявки</h1>
+        <div class="order-filters" role="group" aria-label="Фильтр заявок">
+            <button type="button" class="detail-dismiss" data-order-filter="all" aria-pressed="true">Все</button>
+            <button type="button" class="detail-dismiss" data-order-filter="active" aria-pressed="false">Активные</button>
+            <button type="button" class="detail-dismiss" data-order-filter="archive" aria-pressed="false">Архив</button>
+        </div>
+        <div id="orders-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+        <div id="empty-orders" class="empty-state" style="display: none;">
+            <div class="empty-icon">📄</div>
+            <h2 style="color: white; font-size: 16px; margin-bottom: 8px;" id="empty-orders-title">Заявок пока нет</h2>
+            <p>Ваши заявки появятся здесь</p>
+            <button type="button" class="btn" onclick="goToExchange()">Начать обмен</button>
+        </div>
+    </div>
+
+    <section id="tab-clean" class="tab-content clean-screen" aria-labelledby="clean-title">
+        <header class="clean-header">
+            <button type="button" class="detail-dismiss" onclick="goHome()" aria-label="На главную">←</button>
+            <h1 id="clean-title">Чистка</h1>
+        </header>
+        <div class="card clean-intro">
+            <span class="clean-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10m-5 0h7l1.5 4h-10L8 10Zm-1.5 4L5 20h13l-1.5-6M10 17l-.5 3m4-3 .5 3m4-14v4m-2-2h4"/></svg></span>
+            <div>
+                <h2>Консультация Astral</h2>
+                <p>Оператор расскажет, доступна ли услуга и на каких условиях.</p>
+            </div>
+        </div>
+        <div class="card clean-terms">
+            <span aria-hidden="true">◎</span>
+            <div>
+                <h2>Условия и комиссия</h2>
+                <p>Уточняются у оператора. В этом разделе можно открыть чат поддержки.</p>
+            </div>
+        </div>
+        <button type="button" class="btn" onclick="openSupportChat()">Связаться с оператором</button>
+    </section>
+
+    <section id="tab-aml" class="tab-content" aria-labelledby="aml-title">
+        <h1 id="aml-title">Проверка AML</h1>
+        <p class="exchange-note">Сеть TRON (TRC20)</p>
+        <div class="card">
+            <form id="aml-form">
+                <label for="aml-address">Адрес кошелька</label>
+                <div class="input-group">
+                    <input type="text" id="aml-address" autocomplete="off" autocapitalize="none" spellcheck="false">
+                </div>
+                <button type="submit" id="aml-check" class="btn">Проверить</button>
+            </form>
+            <p id="aml-result" role="status"></p>
+            <button type="button" id="aml-retry" class="detail-dismiss" hidden>Проверить другой адрес</button>
+        </div>
+    </section>
+
+    <!-- Вкладка 3: Профиль -->
+    <div id="tab-profile" class="tab-content">
+        <h1 style="text-align: center; margin-top: 20px; font-size: 20px;">Настройки</h1>
+
+        <div class="card" style="display: flex; align-items: center; gap: 16px; margin-top: 20px;">
+            <img src="https://ui-avatars.com/api/?name=Astral&background=9d4edd&color=fff&rounded=true" id="profile-avatar" style="width: 60px; height: 60px; border-radius: 50%; border: 2px solid var(--accent-primary); object-fit: cover;" alt="User">
+            <div>
+                <div style="font-size: 18px; font-weight: 600;" id="profile-name">Пользователь</div>
+                <div style="font-size: 14px; color: var(--text-muted);" id="profile-username">@username</div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 1px;">Тема</div>
+            <div style="display: flex; gap: 10px;">
+                <button id="btn-dark" class="btn" style="margin-top: 0; padding: 12px; font-size: 14px; box-shadow: none;" onclick="setTheme('dark')">🌙 Тёмная</button>
+                <button id="btn-light" class="btn" style="background: var(--bg-input); border: 1px solid var(--border-color); margin-top: 0; padding: 12px; font-size: 14px; box-shadow: none; color: var(--text-muted);" onclick="setTheme('light')">☀️ Светлая</button>
+            </div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+            <div class="profile-list">
+                <button type="button" class="detail-dismiss" onclick="showExchangeInfo()">Условия обмена</button>
+                <button type="button" class="detail-dismiss" onclick="showAbout()">О сервисе</button>
+                <button type="button" class="detail-dismiss" onclick="openSupportChat()">Техническая поддержка</button>
+            </div>
+        </div>
+
+        <div style="text-align: center; margin-top: 30px; color: var(--text-muted); font-size: 12px;">
+            Astral Exchange<br>версия 1.0.0
+        </div>
+    </div>
+
+    <!-- Навигация -->
+    <nav class="bottom-nav" aria-label="Основное меню">
+        <span class="nav-indicator" aria-hidden="true"></span>
+        <button type="button" class="nav-item" onclick="switchTab('orders', this)" aria-label="Заявки">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4h12v16H6z M9 8h6 M9 12h6 M9 16h4"/></svg></span></button>
+        <button type="button" class="nav-item" onclick="switchTab('clean', this)" aria-label="Чистка">
+            <span class="nav-icon clean-nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10m-5 0h7l1.5 4h-10L8 10Zm-1.5 4L5 20h13l-1.5-6M10 17l-.5 3m4-3 .5 3m4-14v4m-2-2h4"/></svg></span></button>
+        <button type="button" id="nav-home" class="nav-item active" aria-current="page" onclick="goHome()" aria-label="Главная">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7 M5 9v11h14V9 M10 20v-6h4v6"/></svg></span></button>
+        <button type="button" class="nav-item" onclick="switchTab('aml', this)" aria-label="AML">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6z M8.5 12l2 2 4.5-4.5"/></svg></span></button>
+        <button type="button" class="nav-item" onclick="switchTab('profile', this)" aria-label="Профиль">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M4 21a8 7 0 0 1 16 0"/></svg></span></button>
+    </nav>
+
+    <dialog id="astral-dialog" class="astral-dialog" aria-labelledby="dialog-title">
+        <h2 id="dialog-title"></h2>
+        <div id="dialog-body"></div>
+        <button type="button" id="dialog-action" class="btn"></button>
+        <button type="button" id="dialog-order-help" class="detail-dismiss" hidden>Помощь по заявке</button>
+        <button type="button" class="detail-dismiss" onclick="this.closest('dialog').close()">Назад</button>
+    </dialog>
+
+    <!-- Экран чата поддержки -->
+    <div id="support-chat" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: var(--bg-main); z-index: 200; padding: 16px; flex-direction: column; display: none;">
+
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+            <button onclick="closeSupportChat()" style="background: none; border: none; color: var(--text-main); font-size: 24px; cursor: pointer;">←</button>
+            <div style="font-size: 18px; font-weight: 600;">Чат с оператором</div>
+        </div>
+
+        <div id="chat-messages" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
+            <!-- Сообщения будут появляться здесь -->
+        </div>
+
+        <div style="display: flex; gap: 10px;">
+            <input type="text" id="chat-input" placeholder="Введите сообщение..." style="flex: 1; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; color: white; font-size: 14px;">
+            <button id="chat-send-btn" class="btn" style="width: auto; margin-top: 0; padding: 12px 20px;">➤</button>
+        </div>
+
+        <button onclick="endSupportChat()" style="background: none; border: none; color: #ff6b6b; margin-top: 10px; font-size: 13px; cursor: pointer;">Завершить диалог</button>
+    </div>
+
+    <script>
+        const mobileAudio = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+            || (matchMedia('(pointer: coarse)').matches && !matchMedia('(hover: hover)').matches);
+        const navigationAudio = new Audio(mobileAudio
+            ? '/static/bubble-pop-mobile-soft.mp3'
+            : '/static/bubble-pop.mp3');
+        navigationAudio.preload = 'auto';
+
+        function playNavigationBubble(event) {
+            if (!event.target.closest('button.nav-item')) return;
+            navigationAudio.currentTime = 0;
+            navigationAudio.play().catch(() => {
+                // Some Telegram clients block audio playback.
+            });
+        }
+
+        document.querySelector('.bottom-nav').addEventListener('click', playNavigationBubble);
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        tg.setHeaderColor('#0f0c1b');
+        tg.setBackgroundColor('#0f0c1b');
+
+        const user = tg.initDataUnsafe?.user;
+        if (user) {
+            document.getElementById('auth-warning').style.display = 'none';
+            
+            document.getElementById('user-name').innerText = user.first_name;
+            document.getElementById('profile-name').innerText = user.first_name + (user.last_name ? ' ' + user.last_name : '');
+            document.getElementById('profile-username').innerText = user.username ? '@' + user.username : '';
+            
+            const fallbackUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.first_name)}&background=9d4edd&color=fff&rounded=true&bold=true`;
+            
+            // Устанавливаем заглушку для обоих аватарок
+            document.getElementById('user-avatar').src = fallbackUrl;
+            document.getElementById('profile-avatar').src = fallbackUrl;
+            
+            fetch(`/api/avatar?telegram_id=${user.id}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.url) {
+                        // Если реальная аватарка загрузилась, меняем обе
+                        document.getElementById('user-avatar').src = data.url;
+                        document.getElementById('profile-avatar').src = data.url;
+                    }
+                })
+                .catch(err => console.log("Не удалось загрузить реальную аватарку:", err));
+        } else {
+            // Пользователь НЕ авторизован
+            document.getElementById('auth-warning').style.display = 'block';
+            document.getElementById('user-name').innerText = "Гость";
+            document.getElementById('profile-name').innerText = "Пользователь";
+            document.getElementById('profile-username').innerText = "@username";
+        }
+
+        const userId = user?.id || 123456789;
+
+        const bottomNav = document.querySelector('.bottom-nav');
+        function positionNavIndicator() {
+            const selected = bottomNav.querySelector('[aria-current="page"]');
+            if (!selected) return;
+            bottomNav.style.setProperty('--nav-x', selected.offsetLeft + 'px');
+            bottomNav.style.setProperty('--nav-width', selected.offsetWidth + 'px');
+        }
+
+        window.addEventListener('resize', positionNavIndicator);
+        requestAnimationFrame(positionNavIndicator);
+
+        function switchTab(tabId, el) {
+            const wasActive = document.getElementById('tab-' + tabId)?.classList.contains('active');
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => {
+                n.classList.remove('active');
+                n.removeAttribute('aria-current');
+            });
+            const targetTab = document.getElementById('tab-' + tabId);
+            if (targetTab) {
+                targetTab.classList.add('active');
+                targetTab.classList.toggle('tab-enter', !wasActive);
+            }
+            if (el) {
+                el.classList.add('active');
+                el.setAttribute('aria-current', 'page');
+            }
+            positionNavIndicator();
+            window.scrollTo(0, 0);
+            if (tabId === 'orders') loadOrders();
+        }
+
+        let currentRates = {};
+        let currentFromCurrency = 'BTC';
+        let currentToCurrency = 'RUB';
+
+        function toggleDropdown(id) {
+            document.querySelectorAll('.custom-dropdown').forEach(el => {
+                if (el.id !== id) el.classList.remove('show');
+            });
+            document.querySelectorAll('.currency-select').forEach(el => el.classList.remove('open'));
+            const dropdown = document.getElementById(id);
+            const selectContainer = dropdown.previousElementSibling;
+            dropdown.classList.toggle('show');
+            selectContainer.classList.toggle('open');
+        }
+
+        function selectCurrency(type, value, label, iconUrl) {
+            if (type === 'from') {
+                currentFromCurrency = value;
+                document.getElementById('from-currency-label').innerText = label;
+                const icon = document.getElementById('from-currency-icon');
+                if (iconUrl) icon.src = iconUrl;
+                icon.style.display = iconUrl ? 'inline-block' : 'none';
+                updateSaleNetworks();
+            } else {
+                currentToCurrency = value;
+                document.getElementById('to-currency-label').innerText = label;
+                
+                const toIconImg = document.getElementById('to-currency-icon');
+                const toIconSvg = document.getElementById('to-currency-icon-svg');
+
+                if (value === 'RUB') {
+                    toIconImg.style.display = 'none';
+                    toIconSvg.style.display = 'inline-block';
+                } else {
+                    toIconSvg.style.display = 'none';
+                    toIconImg.style.display = 'inline-block';
+                    toIconImg.src = iconUrl;
+                }
+            }
+            
+            document.querySelectorAll('.custom-dropdown').forEach(el => el.classList.remove('show'));
+            document.querySelectorAll('.currency-select').forEach(el => el.classList.remove('open'));
+            
+            calculate();
+        }
+
+        document.addEventListener('click', function(event) {
+            if (!event.target.closest('.currency-select') && !event.target.closest('.custom-dropdown')) {
+                document.querySelectorAll('.custom-dropdown').forEach(el => el.classList.remove('show'));
+                document.querySelectorAll('.currency-select').forEach(el => el.classList.remove('open'));
+            }
+        });
+
+        const amountInput = document.getElementById('amount-to-send');
+        const receiveInput = document.getElementById('amount-to-receive');
+        const rateText = document.getElementById('current-rate');
+        const submitBtn = document.getElementById('submit-btn');
+        const payoutInput = document.getElementById('wallet-address');
+        const modeNote = document.getElementById('exchange-mode-note');
+        const dialog = document.getElementById('astral-dialog');
+        let submitting = false;
+
+        const unavailable = {
+            buy: 'Покупка в Mini App пока недоступна. Платёжные реквизиты не подключены.',
+            swap: 'В Mini App пока нет доступных направлений для Swap.'
+        };
+        document.querySelectorAll('[data-mode]').forEach(button => {
+            button.addEventListener('click', () => {
+                const reason = unavailable[button.dataset.mode];
+                document.querySelectorAll('[data-mode]').forEach(item =>
+                    item.setAttribute('aria-pressed', String(item === button)));
+                document.getElementById('exchange-fields').hidden = Boolean(reason);
+                modeNote.hidden = !reason;
+                modeNote.textContent = reason || '';
+            });
+        });
+
+        function goHome() {
+            switchTab('home', document.getElementById('nav-home'));
+        }
+
+        function goToExchange(mode = 'sell') {
+            switchTab('exchange', document.getElementById('nav-home'));
+            if (['buy', 'sell', 'swap'].includes(mode)) {
+                document.querySelector(`[data-mode="${mode}"]`).click();
+            }
+            void loadSaleConfig();
+        }
+
+        function confirmHomeSupport() {
+            showDetails('Поддержка', ['Сейчас откроется чат с оператором поддержки. Начать диалог?'],
+                'Да', () => openSupportChat(), null, 'Нет');
+        }
+
+        function showDetails(title, lines, actionLabel, action, order, dismissLabel = 'Назад') {
+            dialog.querySelector('.detail-dismiss:last-child').textContent = dismissLabel;
+            dialog.classList.toggle('order-sheet', Boolean(order));
+            const help = document.getElementById('dialog-order-help');
+            help.hidden = !order;
+            help.onclick = order ? () => {
+                dialog.close();
+                openSupportChat(order.id);
+            } : null;
+            document.getElementById('dialog-title').textContent = title;
+            const body = document.getElementById('dialog-body');
+            body.replaceChildren(...lines.map(line => {
+                const p = document.createElement('p');
+                p.textContent = line;
+                return p;
+            }));
+            if (order) {
+                const progress = orderProgress(order.status);
+                if (progress) body.prepend(progress);
+            }
+            const button = document.getElementById('dialog-action');
+            button.hidden = !action;
+            button.textContent = actionLabel || '';
+            button.onclick = () => {
+                dialog.close();
+                action?.();
+            };
+            if (!dialog.open) dialog.showModal();
+        }
+
+        function showExchangeInfo() {
+            showDetails('Условия обмена', [
+                'При продаже за рубли выберите сеть отправки и способ выплаты.',
+                'Перед созданием заявки проверьте сумму, курс и комиссию.',
+                'Когда реквизиты для депозита доступны, на отправку криптовалюты даётся 60 минут.'
+            ], 'Открыть обмен', goToExchange);
+        }
+
+        function showAbout() {
+            showDetails('Astral Exchange', [
+                'Рассчитайте обмен, проверьте статус заявки или обратитесь в поддержку.'
+            ]);
+        }
+
+        const formatAmount = value => Number(value).toLocaleString('ru-RU', {
+            maximumFractionDigits: 8
+        });
+        function orderLines(order) {
+            return [
+                `Отдаёте: ${formatAmount(order.amount)} ${order.from_currency}`,
+                `Получаете: ${formatAmount(order.total)} ${order.to_currency}`
+            ];
+        }
+
+        async function loadRates() {
+            try {
+                const response = await fetch('/api/rates');
+                const data = await response.json();
+                if (!response.ok || !data.rates) throw new Error('Не удалось получить курсы');
+                currentRates = data.rates;
+                const rub = Number(currentRates.RUB);
+                for (const [ticker, decimals] of [['BTC', 0], ['ETH', 0], ['LTC', 2], ['XMR', 0], ['USDT', 2]]) {
+                    const value = Number(currentRates[ticker]) / rub;
+                    const price = document.getElementById('price-' + ticker.toLowerCase());
+                    const nextPrice = rub > 0 && Number.isFinite(value) && value > 0
+                        ? value.toLocaleString('ru-RU', {
+                            minimumFractionDigits: decimals,
+                            maximumFractionDigits: decimals
+                        }) + ' ₽'
+                        : '— ₽';
+                    if (nextPrice !== price.textContent) {
+                        const changed = price.textContent !== '— ₽' && nextPrice !== '— ₽';
+                        price.textContent = nextPrice;
+                        price.classList.remove('price-changed');
+                        if (changed) {
+                            void price.offsetWidth;
+                            price.classList.add('price-changed');
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error("Ошибка загрузки курсов:", e);
+            } finally {
+                const rates = document.querySelector('.home-rates');
+                rates.classList.remove('rate-loading');
+                rates.removeAttribute('aria-busy');
+            }
+        }
+
+        const saleNetwork = document.getElementById('sale-network');
+        const salePayment = document.getElementById('sale-payment');
+        const saleAmountMode = document.getElementById('sale-amount-mode');
+        const saleAvailability = document.getElementById('sale-availability');
+        const saleQuoteNote = document.getElementById('sale-quote-note');
+        const depositUnavailable = 'Реквизиты для депозита в выбранной сети временно недоступны.';
+        let saleConfig;
+        let saleConfigLoading = false;
+        let quoteTimer;
+        let quoteRevision = 0;
+        let currentQuote = null;
+        const reportingSales = new Set();
+
+        async function loadSaleConfig() {
+            if (saleConfigLoading) return;
+            saleConfigLoading = true;
+            try {
+                const response = await fetch('/api/config', { cache: 'no-store' });
+                if (!response.ok) throw new Error();
+                const { sale } = await response.json();
+                if (!sale?.networks || !sale.payment_methods) throw new Error();
+                const previousMethod = salePayment.value;
+                saleConfig = sale;
+                salePayment.replaceChildren(...Object.entries(sale.payment_methods).map(
+                    ([code, name]) => new Option(name, code)
+                ));
+                if (previousMethod in sale.payment_methods) salePayment.value = previousMethod;
+                const dropdown = document.getElementById('from-dropdown');
+                dropdown.querySelectorAll('[data-extra-sale-asset]').forEach(item => item.remove());
+                for (const currency of Object.keys(sale.networks)) {
+                    if (['BTC', 'ETH', 'USDT'].includes(currency)) continue;
+                    const item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'dropdown-item detail-dismiss';
+                    item.dataset.extraSaleAsset = '';
+                    item.textContent = currency;
+                    item.addEventListener('click', () => selectCurrency('from', currency, currency, ''));
+                    dropdown.append(item);
+                }
+                updateSaleNetworks();
+                updateSaleReview();
+                calculate();
+            } catch {
+                saleConfig = null;
+                saleAvailability.textContent = 'Не удалось проверить доступность. Откройте форму обмена заново.';
+                calculate();
+            } finally {
+                saleConfigLoading = false;
+            }
+        }
+
+        function updateSaleNetworks() {
+            const previous = saleNetwork.value;
+            const networks = saleConfig?.networks[currentFromCurrency] || [];
+            saleNetwork.replaceChildren(...networks.map(({ name, deposit_available }) =>
+                new Option(deposit_available ? name : `${name} · депозит недоступен`, name)
+            ));
+            if (networks.some(network => network.name === previous)) saleNetwork.value = previous;
+            else if (networks.length > 1) saleNetwork.value = networks.find(network => network.deposit_available)?.name || networks[0].name;
+        }
+
+        function saleDepositAvailable() {
+            return saleConfig?.networks[currentFromCurrency]?.find(network => network.name === saleNetwork.value)?.deposit_available;
+        }
+
+        function updateSaleReview() {
+            const card = salePayment.value === 'card';
+            document.getElementById('sale-payout-details').hidden = Boolean(salePayment.value) && !card;
+            const validPayout = !card || payoutInput.value.trim().replace(/\D/g, '').length >= 10;
+            submitBtn.disabled = submitting || !user || !tg.initData || !salePayment.value || !validPayout ||
+                !currentQuote || currentQuote.total < currentQuote.minimum_payout;
+        }
+
+        function calculate() {
+            clearTimeout(quoteTimer);
+            const revision = ++quoteRevision;
+            currentQuote = null;
+            updateSaleReview();
+            if (saleConfig) {
+                saleAvailability.textContent = saleDepositAvailable() ? '' : depositUnavailable;
+            }
+            const fiat = saleAmountMode.value === 'fiat';
+            amountInput.readOnly = fiat;
+            receiveInput.readOnly = !fiat;
+            const input = fiat ? receiveInput : amountInput;
+            const output = fiat ? amountInput : receiveInput;
+            output.value = '';
+            saleQuoteNote.textContent = '';
+            rateText.textContent = '—';
+            const amount = Number(input.value);
+            if (!saleConfig || !saleNetwork.value || currentToCurrency !== 'RUB' || !Number.isFinite(amount) || amount <= 0) return;
+            const draft = {
+                currency: currentFromCurrency, network: saleNetwork.value,
+                amount_mode: saleAmountMode.value, amount
+            };
+            rateText.textContent = 'Рассчитываем…';
+            quoteTimer = setTimeout(async () => {
+                try {
+                    const quote = await saleRequest('/api/sell/quote', draft);
+                    if (revision !== quoteRevision) return;
+                    currentQuote = { ...quote, draft };
+                    output.value = fiat ? quote.amount : quote.total.toFixed(2);
+                    rateText.textContent = `1 ${quote.from_currency} = ${formatAmount(quote.rate)} RUB`;
+                    saleQuoteNote.textContent = `Комиссия ${formatAmount(quote.commission_percent)}%. Минимальная выплата ${formatAmount(quote.minimum_payout)} RUB.`;
+                    updateSaleReview();
+                } catch (error) {
+                    if (revision !== quoteRevision) return;
+                    rateText.textContent = '—';
+                    saleQuoteNote.textContent = error.message;
+                }
+            }, 250);
+        }
+
+        async function saleRequest(path, payload) {
+            const headers = { 'X-Telegram-Init-Data': tg.initData || '' };
+            const options = { method: 'POST', headers };
+            if (payload) {
+                headers['Content-Type'] = 'application/json';
+                options.body = JSON.stringify(payload);
+            }
+            const response = await fetch(path, options);
+            const result = await response.json();
+            if (!response.ok) {
+                const message = typeof result.detail === 'string' ? result.detail : 'Проверьте данные продажи.';
+                throw Object.assign(new Error(message), { status: response.status });
+            }
+            return result;
+        }
+
+        amountInput.addEventListener('input', calculate);
+        receiveInput.addEventListener('input', calculate);
+        saleNetwork.addEventListener('change', calculate);
+        saleAmountMode.addEventListener('change', calculate);
+        salePayment.addEventListener('change', updateSaleReview);
+        payoutInput.addEventListener('input', updateSaleReview);
+
+        submitBtn.addEventListener('click', () => {
+            if (submitBtn.disabled) return;
+            const quote = currentQuote;
+            const method = salePayment.value;
+            const wallet = method === 'card' ? payoutInput.value.trim() : '';
+            const canCreate = saleDepositAvailable();
+            const lines = [
+                `Отправляете ${quote.amount} ${quote.from_currency}. Сеть ${quote.network}.`,
+                `К выплате ${quote.total.toFixed(2)} RUB.`,
+                saleConfig.payment_methods[method],
+                `Курс 1 ${quote.from_currency} = ${formatAmount(quote.rate)} RUB. Комиссия ${formatAmount(quote.commission_percent)}%.`
+            ];
+            if (wallet) lines.push(`Реквизиты для выплаты: ${wallet}`);
+            if (!canCreate) lines.push(depositUnavailable);
+            showDetails('Проверьте условия продажи', lines, 'Создать заявку', canCreate ? () => submitOrder({
+                ...quote.draft, payment_method: method, wallet_address: wallet,
+                quoted_rate: quote.rate, quoted_commission: quote.commission_percent
+            }) : null);
+        });
+
+        async function submitOrder(order) {
+            if (submitting) return;
+            submitting = true;
+            updateSaleReview();
+            submitBtn.textContent = 'Создаём заявку…';
+            try {
+                const result = await saleRequest('/api/sell/orders', order);
+                amountInput.value = '';
+                receiveInput.value = '';
+                payoutInput.value = '';
+                showSaleDeposit(result);
+            } catch (error) {
+                tg.showAlert(error.message);
+                if (error.status === 503) void loadSaleConfig();
+            } finally {
+                submitting = false;
+                submitBtn.textContent = 'Проверить условия';
+                calculate();
+            }
+        }
+
+        function showSaleDeposit(order) {
+            const deadline = new Date(order.expires_at);
+            if (deadline.getTime() <= Date.now()) {
+                showDetails(`Заявка #${order.id}`, ['Срок отправки по заявке истёк.', ...orderLines(order)], null, null, {...order, status: 'Истекла'});
+                return;
+            }
+            const lines = [
+                `К отправке ${order.amount} ${order.from_currency}. Сеть ${order.network}.`,
+                `Адрес депозита: ${order.deposit_address}`,
+                `Отправьте в течение 60 минут после выдачи адреса, до ${deadline.toLocaleString('ru-RU')}.`
+            ];
+            if (order.deposit_memo) lines.splice(2, 0, `Тег или Memo: ${order.deposit_memo}`);
+            const busy = reportingSales.has(order.id);
+            lines.unshift(`Статус: ${order.status}`, ...orderLines(order));
+            showDetails(`Заявка #${order.id}`, lines, 'Я отправил криптовалюту', busy ? null : () => reportSaleSent(order), order);
+        }
+
+        async function reportSaleSent(order) {
+            if (reportingSales.has(order.id)) return;
+            reportingSales.add(order.id);
+            try {
+                const { status } = await saleRequest(`/api/sell/orders/${order.id}/sent`);
+                if (!dialog.open) showDetails(`Заявка #${order.id}`, [
+                    status, 'Информация об отправке получена. Проверяем поступление криптовалюты.'
+                ]);
+            } catch (error) {
+                tg.showAlert(error.message);
+                if (error.status == null && !dialog.open) {
+                    reportingSales.delete(order.id);
+                    showSaleDeposit(order);
+                }
+            } finally {
+                reportingSales.delete(order.id);
+                if (document.getElementById('tab-orders').classList.contains('active')) void loadOrders();
+            }
+        }
+
+        const amlForm = document.getElementById('aml-form');
+        const amlAddress = document.getElementById('aml-address');
+        const amlCheck = document.getElementById('aml-check');
+        const amlResult = document.getElementById('aml-result');
+        const amlRetry = document.getElementById('aml-retry');
+        const amlUnavailable = 'Сервис AML временно недоступен. Попробуйте позже.';
+
+        amlForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (amlCheck.disabled) return;
+            if (!tg.initData) {
+                amlResult.textContent = 'Откройте Mini App заново через Telegram.';
+                return;
+            }
+
+            amlCheck.disabled = true;
+            amlAddress.readOnly = true;
+            amlRetry.hidden = true;
+            amlResult.textContent = 'Проверяем адрес…';
+            try {
+                const response = await fetch('/api/aml/check', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData
+                    },
+                    body: JSON.stringify({ address: amlAddress.value.trim() })
+                });
+                if (response.ok) {
+                    amlResult.textContent = await response.text();
+                } else {
+                    const error = await response.json();
+                    amlResult.textContent = typeof error.detail === 'string' ? error.detail : amlUnavailable;
+                }
+            } catch {
+                amlResult.textContent = amlUnavailable;
+            } finally {
+                amlCheck.disabled = false;
+                amlAddress.readOnly = false;
+                amlRetry.hidden = false;
+            }
+        });
+
+        amlAddress.addEventListener('input', () => {
+            amlResult.textContent = '';
+            amlRetry.hidden = true;
+        });
+
+        amlRetry.addEventListener('click', () => {
+            amlForm.reset();
+            amlResult.textContent = '';
+            amlRetry.hidden = true;
+            amlAddress.focus();
+        });
+
+        let orderFilter = 'all';
+        let loadedOrders = [];
+        let ordersRequest = 0;
+        const orderFilters = document.querySelectorAll('[data-order-filter]');
+
+        function orderProgressIndex(status) {
+            if (status === 'Ожидает оплаты') return 0;
+            if (['На проверке', 'Чек получен, ожидает проверки', 'Оплата подтверждена',
+                'Отправка криптовалюты', 'Проверка поступления', 'Выплата обрабатывается',
+                'Ожидает связи администратора'].includes(status)) return 1;
+            return orderStage(status) === 'complete' ? 2 : -1;
+        }
+
+        function orderProgress(status) {
+            const current = orderProgressIndex(status);
+            if (current < 0) return null;
+            const list = document.createElement('span');
+            list.className = 'order-progress';
+            list.setAttribute('role', 'list');
+            list.setAttribute('aria-label', 'Этапы заявки');
+            ['Ожидание оплаты', 'Обработка', 'Завершение'].forEach((label, index) => {
+                const step = document.createElement('span');
+                step.setAttribute('role', 'listitem');
+                step.textContent = index < current ? `✓ ${label}` : label;
+                if (index < current) step.classList.add('done');
+                if (index === current) step.setAttribute('aria-current', 'step');
+                list.append(step);
+            });
+            return list;
+        }
+
+        function orderStage(status) {
+            if (['Выполнена', 'Завершена'].includes(status)) return 'complete';
+            if (['Отменена', 'Истекла', 'Просрочена'].includes(status)) return 'closed';
+            return 'active';
+        }
+
+        orderFilters.forEach(button => button.addEventListener('click', () => {
+            orderFilter = button.dataset.orderFilter;
+            orderFilters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+            renderOrders();
+        }));
+
+        function renderOrders() {
+            const list = document.getElementById('orders-list');
+            const empty = document.getElementById('empty-orders');
+            const selected = loadedOrders.filter(order => {
+                const stage = orderStage(order.status);
+                return orderFilter === 'all' || (orderFilter === 'active' ? stage === 'active' : stage !== 'active');
+            });
+            list.replaceChildren(...selected.map(order => {
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'order-card';
+                const heading = document.createElement('strong');
+                heading.className = 'order-heading';
+                heading.dataset.stage = orderStage(order.status);
+                heading.append(`Заявка #${order.id}`);
+                const status = document.createElement('span');
+                status.textContent = order.status;
+                heading.append(status);
+                const date = document.createElement('time');
+                date.textContent = new Date(order.created_at).toLocaleString('ru-RU');
+                const lines = orderLines(order);
+                const progress = orderProgress(order.status);
+                card.append(heading);
+                if (progress) card.append(progress);
+                card.append(...lines.map(line => {
+                    const span = document.createElement('span');
+                    span.textContent = line;
+                    return span;
+                }), date);
+                card.addEventListener('click', () => {
+                    if (order.deposit_address) {
+                        showSaleDeposit(order);
+                        return;
+                    }
+                    const details = [`Статус: ${order.status}`, ...lines, date.textContent];
+                    if (order.network) details.push(`Сеть отправки: ${order.network}`);
+                    if (order.payment_method) details.push(`Способ выплаты: ${order.payment_method}`);
+                    showDetails(`Заявка #${order.id}`, details, null, null, order);
+                });
+                return card;
+            }));
+            document.getElementById('empty-orders-title').textContent = {
+                all: 'Заявок пока нет', active: 'Нет активных заявок', archive: 'Архив пока пуст'
+            }[orderFilter];
+            empty.style.display = selected.length ? 'none' : 'flex';
+        }
+
+        async function loadOrders() {
+            const request = ++ordersRequest;
+            const list = document.getElementById('orders-list');
+            for (const button of orderFilters) button.disabled = true;
+            list.setAttribute('aria-busy', 'true');
+            if (!list.querySelector('button.order-card')) {
+                const placeholders = Array.from({length: 3}, () => {
+                    const card = document.createElement('div');
+                    card.className = 'order-card order-placeholder';
+                    card.setAttribute('aria-hidden', 'true');
+                    for (let i = 0; i < 3; i++) {
+                        const line = document.createElement('span');
+                        line.className = 'loading-placeholder';
+                        card.append(line);
+                    }
+                    return card;
+                });
+                list.replaceChildren(...placeholders);
+            }
+            document.getElementById('empty-orders').style.display = 'none';
+            try {
+                const response = await fetch('/api/my_orders', {
+                    headers: { 'X-Telegram-Init-Data': tg.initData || '' }
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || 'Не удалось загрузить заявки.');
+                if (request !== ordersRequest) return;
+                loadedOrders = data.orders || [];
+                renderOrders();
+            } catch (error) {
+                if (request === ordersRequest && !list.querySelector('button.order-card')) list.textContent = error.message;
+            } finally {
+                if (request === ordersRequest) {
+                    list.removeAttribute('aria-busy');
+                    for (const button of orderFilters) button.disabled = false;
+                }
+            }
+        }
+
+        function setTheme(theme) {
+            const body = document.body;
+            const btnDark = document.getElementById('btn-dark');
+            const btnLight = document.getElementById('btn-light');
+
+            if (theme === 'light') {
+                body.classList.add('light-theme');
+                localStorage.setItem('theme', 'light');
+                btnLight.style.background = 'linear-gradient(135deg, var(--accent-primary) 0%, #7b2cbf 100%)';
+                btnLight.style.color = 'white';
+                btnLight.style.border = 'none';
+                btnDark.style.background = 'var(--bg-input)';
+                btnDark.style.color = 'var(--text-muted)';
+                btnDark.style.border = '1px solid var(--border-color)';
+            } else {
+                body.classList.remove('light-theme');
+                localStorage.setItem('theme', 'dark');
+                btnDark.style.background = 'linear-gradient(135deg, var(--accent-primary) 0%, #7b2cbf 100%)';
+                btnDark.style.color = 'white';
+                btnDark.style.border = 'none';
+                btnLight.style.background = 'var(--bg-input)';
+                btnLight.style.color = 'var(--text-muted)';
+                btnLight.style.border = '1px solid var(--border-color)';
+            }
+            
+            if (theme === 'light') {
+                tg.setHeaderColor('#f4f4f9');
+                tg.setBackgroundColor('#f4f4f9');
+            } else {
+                tg.setHeaderColor('#0f0c1b');
+                tg.setBackgroundColor('#0f0c1b');
+            }
+        }
+
+        const savedTheme = localStorage.getItem('theme') || 'dark';
+        setTheme(savedTheme);
+        
+        let supportChatInterval = null;
+        let supportChat = null;
+        const chatSendButton = document.getElementById('chat-send-btn');
+
+        async function openSupportChat(orderId = null) {
+            if (!user || supportChat) return;
+            const chat = { lastMessageId: 0, loading: false, historyError: false };
+            supportChat = chat;
+            document.getElementById('support-chat').style.display = 'flex';
+            document.getElementById('chat-messages').replaceChildren();
+            document.getElementById('chat-input').value = orderId ? `Нужна помощь по заявке #${orderId}. ` : '';
+            void checkAdminMessages();
+            supportChatInterval = setInterval(checkAdminMessages, 3000);
+            await startSupportTicket(chat);
+        }
+
+        function closeSupportChat() {
+            supportChat = null;
+            document.getElementById('support-chat').style.display = 'none';
+            clearInterval(supportChatInterval);
+        }
+
+        async function startSupportTicket(chat) {
+            try {
+                const response = await fetch('/api/ticket/start', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ 
+                        telegram_id: userId,
+                        first_name: user?.first_name || "Гость",
+                        username: user?.username || null
+                    })
+                });
+                if (!response.ok) throw new Error('Не удалось открыть обращение');
+                if (chat === supportChat) {
+                    addChatMessage('Система', 'Вы подключены к чату. Ожидайте пожалуйста ответа оператора...', 'system');
+                }
+            } catch (e) {
+                if (chat === supportChat) {
+                    addChatMessage('Система', 'Ошибка подключения к оператору.', 'system');
+                }
+            }
+        }
+
+        function addChatMessage(sender, text, type = 'user') {
+            const container = document.getElementById('chat-messages');
+            const msgDiv = document.createElement('div');
+            
+            let bgColor = 'var(--bg-card)';
+            let align = 'flex-start';
+            let textColor = 'var(--text-main)';
+            
+            if (type === 'user') {
+                bgColor = 'rgba(157, 78, 221, 0.3)';
+                align = 'flex-end';
+            } else if (type === 'admin') {
+                bgColor = 'rgba(0, 245, 212, 0.15)';
+                align = 'flex-start';
+                textColor = 'var(--accent-secondary)';
+            } else if (type === 'system') {
+                bgColor = 'transparent';
+                textColor = 'var(--text-muted)';
+                align = 'center';
+            }
+            
+            msgDiv.style.cssText = `align-self: ${align}; background: ${bgColor}; color: ${textColor}; padding: 10px 14px; border-radius: 12px; max-width: 80%; font-size: 14px;`;
+            msgDiv.innerText = text;
+            container.appendChild(msgDiv);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function sendChatMessage() {
+            const chat = supportChat;
+            const input = document.getElementById('chat-input');
+            const draft = input.value;
+            const text = draft.trim();
+            if (!chat || !text || chatSendButton.disabled) return;
+
+            chatSendButton.disabled = true;
+            try {
+                const response = await fetch('/api/ticket/send', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': tg.initData || ''
+                    },
+                    body: JSON.stringify({ text })
+                });
+                const data = await response.json();
+                if (!response.ok || data.status !== 'sent') {
+                    throw new Error(typeof data.detail === 'string' ? data.detail : 'Не удалось подтвердить отправку сообщения.');
+                }
+                if (chat === supportChat) {
+                    if (input.value === draft) input.value = '';
+                    void checkAdminMessages();
+                }
+            } catch (error) {
+                if (chat === supportChat) {
+                    const message = error instanceof TypeError || error instanceof SyntaxError
+                        ? 'Не удалось подтвердить отправку сообщения.'
+                        : error.message;
+                    addChatMessage('Система', message, 'system');
+                }
+            } finally {
+                chatSendButton.disabled = false;
+            }
+        }
+
+        chatSendButton.addEventListener('click', sendChatMessage);
+        document.getElementById('chat-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                sendChatMessage();
+            }
+        });
+
+        async function endSupportChat() {
+            try {
+                await fetch('/api/ticket/close', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ telegram_id: userId })
+                });
+                addChatMessage('Система', 'Диалог завершен.', 'system');
+                setTimeout(() => closeSupportChat(), 1500);
+            } catch (e) {
+                addChatMessage('Система', 'Ошибка завершения диалога.', 'system');
+            }
+        }
+
+        async function checkAdminMessages() {
+            const chat = supportChat;
+            if (!chat || chat.loading) return;
+            chat.loading = true;
+            const senderLabels = { user: 'Вы', admin: 'Оператор', system: 'Система' };
+            try {
+                let hasMore;
+                do {
+                    const response = await fetch(`/api/ticket/messages?after_id=${chat.lastMessageId}`, {
+                        headers: { 'X-Telegram-Init-Data': tg.initData || '' },
+                        cache: 'no-store'
+                    });
+                    if (chat !== supportChat) return;
+                    if (response.status === 401) {
+                        clearInterval(supportChatInterval);
+                        addChatMessage('Система', 'Откройте Mini App заново через Telegram.', 'system');
+                        return;
+                    }
+                    if (!response.ok) throw new Error('Не удалось загрузить переписку.');
+                    const data = await response.json();
+                    if (chat !== supportChat) return;
+                    for (const message of data.messages) {
+                        if (message.id <= chat.lastMessageId) continue;
+                        addChatMessage(senderLabels[message.sender] || message.sender, message.text ?? '', message.sender);
+                        chat.lastMessageId = message.id;
+                    }
+                    hasMore = data.has_more;
+                } while (hasMore);
+                chat.historyError = false;
+            } catch {
+                if (chat === supportChat && !chat.historyError) {
+                    chat.historyError = true;
+                    addChatMessage('Система', 'Не удалось загрузить переписку.', 'system');
+                }
+            } finally {
+                chat.loading = false;
+            }
+        }
+
+        window.onload = function() {
+            loadRates();
+            setInterval(() => {
+                if (!document.hidden) loadRates();
+            }, 60000);
+        };
+        function redirectToTelegram() {
+            window.location.href = "https://t.me/domyfavorandesarvarov_bot";
+        }
+    </script>
+</body>
+</html>
