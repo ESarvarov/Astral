@@ -288,8 +288,8 @@
             48%, 100% { opacity: 0; transform: scale(1.42); }
         }
         .bottom-nav .nav-icon { border-radius: 12px; transition: background-color .18s, box-shadow .18s, color .18s; }
-        .bottom-nav .nav-item:is(:focus-visible, :active) { color: var(--accent-primary); }
-        .bottom-nav .nav-item:is(:focus-visible, :active) .nav-icon {
+        .bottom-nav .nav-item:is(:focus-visible, :active, .nav-press) { color: var(--accent-primary); }
+        .bottom-nav .nav-item:is(:focus-visible, :active, .nav-press) .nav-icon {
             background: var(--accent-primary); color: white;
             box-shadow: 0 0 0 3px rgba(157, 78, 221, .22), 0 0 16px rgba(157, 78, 221, .48);
         }
@@ -638,6 +638,13 @@
         }
 
         document.querySelector('.bottom-nav').addEventListener('click', playNavigationBubble);
+        const exchangeNav = document.getElementById('nav-home');
+        let exchangePressTimeout;
+        exchangeNav.addEventListener('click', () => {
+            exchangeNav.classList.add('nav-press');
+            clearTimeout(exchangePressTimeout);
+            exchangePressTimeout = setTimeout(() => exchangeNav.classList.remove('nav-press'), 450);
+        });
         const tg = window.Telegram.WebApp;
         tg.expand();
         tg.setHeaderColor('#0f0c1b');
