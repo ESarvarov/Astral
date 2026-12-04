@@ -317,6 +317,37 @@
         #aml-address { font-size: 16px; }
         #aml-result { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
         #aml-result:not(:empty) { margin-top: 16px; }
+        .bottom-nav .nav-item { position: relative; z-index: 1; }
+        .nav-indicator {
+            position: absolute; top: 5px; bottom: 5px; left: 0;
+            width: var(--nav-width, 0px); transform: translateX(var(--nav-x, 0px));
+            border-radius: 13px; background: rgba(157, 78, 221, .12);
+            pointer-events: none; transition: transform .24s ease, width .24s ease;
+        }
+        .bottom-nav .nav-icon { box-shadow: 0 2px 0 rgba(157, 78, 221, .24); }
+        .bottom-nav .nav-item:active .nav-icon {
+            box-shadow: inset 0 2px 4px rgba(18, 8, 33, .38);
+        }
+        .tab-enter { animation: tab-enter .2s ease-out; }
+        @keyframes tab-enter { from { opacity: .7; } to { opacity: 1; } }
+        .order-progress {
+            display: flex; flex-wrap: wrap; gap: 6px; list-style: none;
+            padding: 0; margin: 0 0 12px; font-size: 11px;
+        }
+        .order-progress [role='listitem'] {
+            border: 1px solid var(--border-color); border-radius: 8px;
+            padding: 4px 7px; color: var(--text-muted);
+        }
+        .order-progress [aria-current="step"] {
+            border-color: var(--accent-primary); color: var(--accent-primary);
+        }
+        .order-progress .done { color: var(--text-main); }
+        .price-changed { animation: price-flash .75s ease-out; border-radius: 4px; }
+        @keyframes price-flash { from { background: rgba(157, 78, 221, .32); } to { background: transparent; } }
+        @media (prefers-reduced-motion: reduce) {
+            .nav-indicator { transition: none; }
+            .tab-enter, .price-changed { animation: none; }
+        }
     </style>
 </head>
 <body>
@@ -590,6 +621,7 @@
 
     <!-- Навигация -->
     <nav class="bottom-nav" aria-label="Основное меню">
+        <span class="nav-indicator" aria-hidden="true"></span>
         <button type="button" class="nav-item" onclick="switchTab('orders', this)">
             <span class="nav-icon" aria-hidden="true">▤</span><span>Заявки</span>
         </button>
@@ -691,18 +723,34 @@
 
         const userId = user?.id || 123456789;
 
+        const bottomNav = document.querySelector('.bottom-nav');
+        function positionNavIndicator() {
+            const selected = bottomNav.querySelector('[aria-current="page"]');
+            if (!selected) return;
+            bottomNav.style.setProperty('--nav-x', selected.offsetLeft + 'px');
+            bottomNav.style.setProperty('--nav-width', selected.offsetWidth + 'px');
+        }
+
+        window.addEventListener('resize', positionNavIndicator);
+        requestAnimationFrame(positionNavIndicator);
+
         function switchTab(tabId, el) {
+            const wasActive = document.getElementById('tab-' + tabId)?.classList.contains('active');
             document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.nav-item').forEach(n => {
                 n.classList.remove('active');
                 n.removeAttribute('aria-current');
             });
             const targetTab = document.getElementById('tab-' + tabId);
-            if (targetTab) targetTab.classList.add('active');
+            if (targetTab) {
+                targetTab.classList.add('active');
+                targetTab.classList.toggle('tab-enter', !wasActive);
+            }
             if (el) {
                 el.classList.add('active');
                 el.setAttribute('aria-current', 'page');
             }
+            positionNavIndicator();
             window.scrollTo(0, 0);
             if (tabId === 'orders') loadOrders();
         }
@@ -845,12 +893,21 @@
                 for (const [ticker, decimals] of [['BTC', 0], ['ETH', 0], ['LTC', 2], ['XMR', 0], ['USDT', 2]]) {
                     const value = Number(currentRates[ticker]) / rub;
                     const price = document.getElementById('price-' + ticker.toLowerCase());
-                    price.textContent = rub > 0 && Number.isFinite(value) && value > 0
+                    const nextPrice = rub > 0 && Number.isFinite(value) && value > 0
                         ? value.toLocaleString('ru-RU', {
                             minimumFractionDigits: decimals,
                             maximumFractionDigits: decimals
                         }) + ' ₽'
                         : '— ₽';
+                    if (nextPrice !== price.textContent) {
+                        const changed = price.textContent !== '— ₽' && nextPrice !== '— ₽';
+                        price.textContent = nextPrice;
+                        price.classList.remove('price-changed');
+                        if (changed) {
+                            void price.offsetWidth;
+                            price.classList.add('price-changed');
+                        }
+                    }
                 }
             } catch (e) {
                 console.error("Ошибка загрузки курсов:", e);
@@ -1130,6 +1187,32 @@
         let ordersRequest = 0;
         const orderFilters = document.querySelectorAll('[data-order-filter]');
 
+        function orderProgressIndex(status) {
+            if (status === 'Ожидает оплаты') return 0;
+            if (['На проверке', 'Чек получен, ожидает проверки', 'Оплата подтверждена',
+                'Отправка криптовалюты', 'Проверка поступления', 'Выплата обрабатывается',
+                'Ожидает связи администратора'].includes(status)) return 1;
+            return orderStage(status) === 'complete' ? 2 : -1;
+        }
+
+        function orderProgress(status) {
+            const current = orderProgressIndex(status);
+            if (current < 0) return null;
+            const list = document.createElement('span');
+            list.className = 'order-progress';
+            list.setAttribute('role', 'list');
+            list.setAttribute('aria-label', 'Этапы заявки');
+            ['Ожидание оплаты', 'Обработка', 'Завершение'].forEach((label, index) => {
+                const step = document.createElement('span');
+                step.setAttribute('role', 'listitem');
+                step.textContent = index < current ? `✓ ${label}` : label;
+                if (index < current) step.classList.add('done');
+                if (index === current) step.setAttribute('aria-current', 'step');
+                list.append(step);
+            });
+            return list;
+        }
+
         function orderStage(status) {
             if (['Выполнена', 'Завершена'].includes(status)) return 'complete';
             if (['Отменена', 'Истекла', 'Просрочена'].includes(status)) return 'closed';
@@ -1163,7 +1246,10 @@
                 const date = document.createElement('time');
                 date.textContent = new Date(order.created_at).toLocaleString('ru-RU');
                 const lines = orderLines(order);
-                card.append(heading, ...lines.map(line => {
+                const progress = orderProgress(order.status);
+                card.append(heading);
+                if (progress) card.append(progress);
+                card.append(...lines.map(line => {
                     const span = document.createElement('span');
                     span.textContent = line;
                     return span;
@@ -1416,6 +1502,9 @@
 
         window.onload = function() {
             loadRates();
+            setInterval(() => {
+                if (!document.hidden) loadRates();
+            }, 60000);
         };
         function redirectToTelegram() {
             window.location.href = "https://t.me/domyfavorandesarvarov_bot";
