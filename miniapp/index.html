@@ -398,6 +398,18 @@
         @media (prefers-reduced-motion: reduce) {
             .astral-dialog.order-sheet[open] { animation: none; }
         }
+        #buy-panel { padding-top: 4px; }
+        .buy-meter { height: 4px; border-radius: 4px; background: var(--border-color); margin-bottom: 14px; }
+        .buy-meter span { display:block; height:100%; background:var(--accent-primary); border-radius:inherit; transition:width .2s; }
+        #buy-step, #buy-note, .buy-label { color:var(--text-muted); font-size:13px; }
+        #buy-title { font-size:21px; margin:6px 0 16px; }
+        #buy-body { display:grid; gap:10px; }
+        #buy-body select, #buy-body input { width:100%; padding:12px; font-size:16px; border:1px solid var(--border-color); border-radius:12px; color:var(--text-main); background:var(--bg-input); }
+        .buy-summary { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:baseline; }
+        .buy-summary dd { text-align:right; overflow-wrap:anywhere; }
+        .buy-actions { display:flex; align-items:stretch; gap:8px; margin-top:14px; }
+        .buy-actions button { margin:0; } .buy-actions .btn { flex:1; }
+        #buy-note:not(:empty) { margin-top:12px; line-height:1.5; }
     </style>
 </head>
 <body>
@@ -483,6 +495,17 @@
                 <button type="button" data-mode="swap" aria-pressed="false">Swap</button>
             </div>
             <p id="exchange-mode-note" class="exchange-note" role="status" hidden></p>
+            <section id="buy-panel" hidden aria-label="Покупка криптовалюты">
+                <div class="buy-meter"><span></span></div>
+                <small id="buy-step"></small>
+                <h2 id="buy-title"></h2>
+                <div id="buy-body"></div>
+                <p id="buy-note" role="status"></p>
+                <div class="buy-actions">
+                    <button class="detail-dismiss" id="buy-back" type="button">Назад</button>
+                    <button class="btn" id="buy-next" type="button">Далее</button>
+                </div>
+            </section>
             <div id="exchange-fields">
             <div class="input-group">
                 <label for="sale-network">Сеть отправки</label>
@@ -925,7 +948,6 @@
         let submitting = false;
 
         const unavailable = {
-            buy: 'Покупка в Mini App пока недоступна. Платёжные реквизиты не подключены.',
             swap: 'В Mini App пока нет доступных направлений для Swap.'
         };
         document.querySelectorAll('[data-mode]').forEach(button => {
@@ -933,7 +955,9 @@
                 const reason = unavailable[button.dataset.mode];
                 document.querySelectorAll('[data-mode]').forEach(item =>
                     item.setAttribute('aria-pressed', String(item === button)));
-                document.getElementById('exchange-fields').hidden = Boolean(reason);
+                document.getElementById('exchange-fields').hidden = button.dataset.mode !== 'sell';
+                document.getElementById('buy-panel').hidden = button.dataset.mode !== 'buy';
+                if (button.dataset.mode === 'buy') startBuy();
                 modeNote.hidden = !reason;
                 modeNote.textContent = reason || '';
             });
@@ -1665,5 +1689,6 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
+<script src="/static/buy-wizard.js"></script>
 </body>
 </html>

@@ -23,6 +23,9 @@ from wallet_address import valid_currency_address, valid_wallet_address
 
 from bot import (
     ALLOWED,
+    ALLOWED_BUY_CRYPTO,
+    PAYMENT_METHODS,
+    get_buy_payment_details,
     ALLOWED_SELL_CRYPTO,
     CRYPTO_NETWORKS,
     SELL_METHOD_CARD,
@@ -120,6 +123,10 @@ def index() -> FileResponse:
 def config() -> Dict[str, Any]:
     return {
         "allowed": list(ALLOWED),
+        "buy": {
+            "networks": {c: CRYPTO_NETWORKS[c] for c in ALLOWED_BUY_CRYPTO},
+            "methods": PAYMENT_METHODS,
+        },
         "sale": {
             "networks": {
                 currency: [
@@ -249,6 +256,63 @@ def sale_owner(init_data: Optional[str]) -> int:
     if is_user_blocked(telegram_id):
         raise HTTPException(status_code=403, detail="Аккаунт заблокирован.")
     return telegram_id
+
+
+class BuyOrderRequest(SaleQuoteRequest):
+    payment_method: str
+    wallet: str = Field(..., min_length=1, max_length=128)
+    quoted_rate: float = Field(..., gt=0, allow_inf_nan=False)
+
+
+@app.post("/api/buy/quote")
+def buy_quote(payload: SaleQuoteRequest) -> Dict[str, float]:
+    if payload.currency not in ALLOWED_BUY_CRYPTO or payload.network not in CRYPTO_NETWORKS[payload.currency]:
+        raise HTTPException(400, "Выберите криптовалюту и сеть получения.")
+    try:
+        rates = get_effective_exchange_rates()
+        rate = rates[payload.currency] / rates["RUB"]
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError
+    except (requests.RequestException, ArithmeticError, ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(503, "Не удалось получить курс. Попробуйте позже.") from exc
+    fiat = payload.amount if payload.amount_mode == "fiat" else payload.amount * rate
+    crypto = payload.amount if payload.amount_mode == "crypto" else payload.amount / rate
+    if not all(math.isfinite(v) and v > 0 for v in (fiat, crypto)):
+        raise HTTPException(400, "Не удалось рассчитать эту сумму.")
+    return {"fiat": fiat, "crypto": crypto, "rate": rate}
+
+
+class BuyAddress(BaseModel):
+    network: str
+    wallet: str = Field(..., min_length=1, max_length=128)
+
+
+@app.post("/api/buy/address")
+def check_buy_address(payload: BuyAddress) -> Dict[str, bool]:
+    if not valid_wallet_address(payload.wallet.strip(), payload.network):
+        raise HTTPException(400, "Адрес не соответствует выбранной сети. Проверьте адрес кошелька.")
+    return {"valid": True}
+
+
+@app.post("/api/buy/orders")
+def create_buy_order(payload: BuyOrderRequest,
+                     telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")) -> Dict[str, Any]:
+    owner = sale_owner(telegram_init_data)
+    if payload.payment_method not in PAYMENT_METHODS:
+        raise HTTPException(400, "Выберите способ оплаты.")
+    check_buy_address(BuyAddress(wallet=payload.wallet, network=payload.network))
+    details = get_buy_payment_details(payload.payment_method)
+    if not details:
+        raise HTTPException(503, "Реквизиты для оплаты пока недоступны. Заявка не создана.")
+    quote = buy_quote(payload)
+    if quote["rate"] != payload.quoted_rate:
+        raise HTTPException(409, "Курс изменился. Подтвердите новый расчёт.")
+    register_user(owner)
+    order_id = save_order(telegram_id=owner, from_currency="RUB", to_currency=payload.currency,
+                          amount=quote["fiat"], rate=quote["rate"], total=quote["crypto"],
+                          wallet_address=payload.wallet.strip(), order_type="buy",
+                          network=payload.network, payment_method=payload.payment_method)
+    return {"id": order_id, "status": STATUS_PENDING, "details": details}
 
 
 @app.post("/api/sell/orders")
