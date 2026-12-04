@@ -182,7 +182,7 @@
         .empty-icon { width: 64px; height: 64px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; display: flex; align-items: center; justify-content: center; margin-bottom: 16px; font-size: 24px; box-shadow: 0 0 15px rgba(157, 78, 221, 0.1); }
         .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(26, 22, 43, 0.95); backdrop-filter: blur(10px); border-top: 1px solid var(--border-color); display: flex; justify-content: space-around; padding: 10px 0 20px 0; z-index: 100; }
         .nav-item { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11px; cursor: pointer; transition: 0.2s; }
-        .nav-item.active:not(#nav-home) { color: var(--accent-primary); text-shadow: 0 0 10px rgba(157, 78, 221, 0.6); }
+        .nav-item.active { color: var(--accent-primary); text-shadow: 0 0 10px rgba(157, 78, 221, 0.6); }
         .nav-icon { font-size: 22px; }
         @media (min-width: 600px) {
             body { max-width: 500px; margin: 0 auto; border-left: 1px solid var(--border-color); border-right: 1px solid var(--border-color); }
@@ -224,7 +224,7 @@
         body { isolation: isolate; }
         body.light-theme .astral-sky { opacity: .24; }
         .bottom-nav button.nav-item { font: inherit; background: none; border: 0; cursor: pointer; min-height: 48px; }
-        .bottom-nav button.nav-item[aria-current="page"]:not(#nav-home) .nav-icon {
+        .bottom-nav button.nav-item[aria-current="page"] .nav-icon {
             background: #9d4edd24; box-shadow: 0 0 16px #9d4edd48; border-radius: 12px; }
         .order-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
         .order-heading span { color: var(--text-muted); }
@@ -288,8 +288,8 @@
             48%, 100% { opacity: 0; transform: scale(1.42); }
         }
         .bottom-nav .nav-icon { border-radius: 12px; transition: background-color .18s, box-shadow .18s, color .18s; }
-        .bottom-nav .nav-item:is(:focus-visible, :active, .nav-press) { color: var(--accent-primary); }
-        .bottom-nav .nav-item:is(:focus-visible, :active, .nav-press) .nav-icon {
+        .bottom-nav .nav-item:is(:focus-visible, :active) { color: var(--accent-primary); }
+        .bottom-nav .nav-item:is(:focus-visible, :active) .nav-icon {
             background: var(--accent-primary); color: white;
             box-shadow: 0 0 0 3px rgba(157, 78, 221, .22), 0 0 16px rgba(157, 78, 221, .48);
         }
@@ -638,13 +638,6 @@
         }
 
         document.querySelector('.bottom-nav').addEventListener('click', playNavigationBubble);
-        const exchangeNav = document.getElementById('nav-home');
-        let exchangePressTimeout;
-        exchangeNav.addEventListener('click', () => {
-            exchangeNav.classList.add('nav-press');
-            clearTimeout(exchangePressTimeout);
-            exchangePressTimeout = setTimeout(() => exchangeNav.classList.remove('nav-press'), 450);
-        });
         const tg = window.Telegram.WebApp;
         tg.expand();
         tg.setHeaderColor('#0f0c1b');
