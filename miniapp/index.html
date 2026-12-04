@@ -348,6 +348,36 @@
             .nav-indicator { transition: none; }
             .tab-enter, .price-changed { animation: none; }
         }
+        .home-greeting { display: flex; align-items: center; gap: 12px; padding: 8px 0; text-align: left; }
+        .home-greeting .avatar { width: 42px; height: 42px; flex: 0 0 42px; }
+        .home-greeting h1 { font-size: 19px; }
+        .home-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .home-quick-actions button {
+            min-height: 44px; border: 1px solid var(--border-color); border-radius: 12px;
+            color: var(--text-main); background: var(--bg-card); font: inherit; cursor: pointer;
+        }
+        .home-quick-actions button:active { background: var(--bg-input); }
+        .bottom-nav .nav-icon svg {
+            width: 21px; height: 21px; fill: none; stroke: currentColor;
+            stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .astral-dialog.order-sheet {
+            inset: auto 0 0; margin: 0 auto; width: min(480px, 100%); box-sizing: border-box;
+            max-height: 82dvh; overflow-y: auto; border-radius: 20px 20px 0 0;
+            padding-bottom: max(20px, env(safe-area-inset-bottom));
+        }
+        .astral-dialog.order-sheet[open] { animation: order-sheet-enter .2s ease-out; }
+        @keyframes order-sheet-enter { from { transform: translateY(28px); opacity: .6; } to { transform: none; opacity: 1; } }
+        .loading-placeholder { display: block; border-radius: 7px; background: var(--border-color); }
+        .rate-loading .coin-price { width: 65px; height: 14px; color: transparent; background: var(--border-color); border-radius: 5px; }
+        body.light-theme .rate-loading .coin-price { color: transparent; }
+        .order-placeholder { min-height: 132px; display: grid; align-content: center; gap: 10px; }
+        .order-placeholder span { height: 12px; width: 58%; }
+        .order-placeholder span:first-child { width: 40%; }
+        .order-placeholder span:last-child { width: 30%; }
+        @media (prefers-reduced-motion: reduce) {
+            .astral-dialog.order-sheet[open] { animation: none; }
+        }
     </style>
 </head>
 <body>
@@ -368,11 +398,11 @@
         </header>
         <section class="home-section" aria-labelledby="home-services-title">
             <h2 id="home-services-title">Услуги</h2>
-            <button type="button" class="home-action primary" onclick="goToExchange()">
-                <span class="home-icon" aria-hidden="true">⇄</span>
-                <span><strong>Обмен</strong><small>Выберите направление и рассчитайте сумму</small></span>
-                <span class="chevron" aria-hidden="true">›</span>
-            </button>
+            <div class="home-quick-actions" role="group" aria-label="Направление обмена">
+                <button type="button" onclick="goToExchange('buy')">Купить</button>
+                <button type="button" onclick="goToExchange('sell')">Продать</button>
+                <button type="button" onclick="goToExchange('swap')">Swap</button>
+            </div>
             <button type="button" class="home-action" onclick="openSupportChat()">
                 <span class="home-icon" aria-hidden="true">?</span>
                 <span><strong>Поддержка</strong><small>Связаться с оператором Astral</small></span>
@@ -380,7 +410,7 @@
             </button>
         </section>
 
-        <section class="home-section home-rates" aria-labelledby="home-rates-title">
+        <section class="home-section home-rates rate-loading" aria-labelledby="home-rates-title" aria-busy="true">
             <h2 id="home-rates-title">Курсы Astral</h2>
             <div class="coin-card">
                 <div class="coin-info">
@@ -623,19 +653,19 @@
     <nav class="bottom-nav" aria-label="Основное меню">
         <span class="nav-indicator" aria-hidden="true"></span>
         <button type="button" class="nav-item" onclick="switchTab('orders', this)">
-            <span class="nav-icon" aria-hidden="true">▤</span><span>Заявки</span>
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4h12v16H6z M9 8h6 M9 12h6 M9 16h4"/></svg></span><span>Заявки</span>
         </button>
         <button type="button" class="nav-item" onclick="switchTab('clean', this)">
             <span class="nav-icon clean-nav-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V4.5a1.5 1.5 0 0 1 3 0V10m-5 0h7l1.5 4h-10L8 10Zm-1.5 4L5 20h13l-1.5-6M10 17l-.5 3m4-3 .5 3m4-14v4m-2-2h4"/></svg></span><span>Чистка</span>
         </button>
         <button type="button" id="nav-home" class="nav-item active" aria-current="page" onclick="goHome()">
-            <span class="nav-icon" aria-hidden="true">⇄</span><span>Главная</span>
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7 M5 9v11h14V9 M10 20v-6h4v6"/></svg></span><span>Главная</span>
         </button>
         <button type="button" class="nav-item" onclick="switchTab('aml', this)">
-            <span class="nav-icon" aria-hidden="true">✓</span><span>AML</span>
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6z M8.5 12l2 2 4.5-4.5"/></svg></span><span>AML</span>
         </button>
         <button type="button" class="nav-item" onclick="switchTab('profile', this)">
-            <span class="nav-icon" aria-hidden="true">👤</span><span>Профиль</span>
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M4 21a8 7 0 0 1 16 0"/></svg></span><span>Профиль</span>
         </button>
     </nav>
 
@@ -643,6 +673,7 @@
         <h2 id="dialog-title"></h2>
         <div id="dialog-body"></div>
         <button type="button" id="dialog-action" class="btn"></button>
+        <button type="button" id="dialog-order-help" class="detail-dismiss" hidden>Помощь по заявке</button>
         <button type="button" class="detail-dismiss" onclick="this.closest('dialog').close()">Назад</button>
     </dialog>
 
@@ -836,12 +867,22 @@
             switchTab('home', document.getElementById('nav-home'));
         }
 
-        function goToExchange() {
+        function goToExchange(mode = 'sell') {
             switchTab('exchange', document.getElementById('nav-home'));
+            if (['buy', 'sell', 'swap'].includes(mode)) {
+                document.querySelector(`[data-mode="${mode}"]`).click();
+            }
             void loadSaleConfig();
         }
 
-        function showDetails(title, lines, actionLabel, action) {
+        function showDetails(title, lines, actionLabel, action, order) {
+            dialog.classList.toggle('order-sheet', Boolean(order));
+            const help = document.getElementById('dialog-order-help');
+            help.hidden = !order;
+            help.onclick = order ? () => {
+                dialog.close();
+                openSupportChat(order.id);
+            } : null;
             document.getElementById('dialog-title').textContent = title;
             const body = document.getElementById('dialog-body');
             body.replaceChildren(...lines.map(line => {
@@ -849,6 +890,10 @@
                 p.textContent = line;
                 return p;
             }));
+            if (order) {
+                const progress = orderProgress(order.status);
+                if (progress) body.prepend(progress);
+            }
             const button = document.getElementById('dialog-action');
             button.hidden = !action;
             button.textContent = actionLabel || '';
@@ -856,7 +901,7 @@
                 dialog.close();
                 action?.();
             };
-            dialog.showModal();
+            if (!dialog.open) dialog.showModal();
         }
 
         function showExchangeInfo() {
@@ -911,6 +956,10 @@
                 }
             } catch (e) {
                 console.error("Ошибка загрузки курсов:", e);
+            } finally {
+                const rates = document.querySelector('.home-rates');
+                rates.classList.remove('rate-loading');
+                rates.removeAttribute('aria-busy');
             }
         }
 
@@ -1094,7 +1143,7 @@
         function showSaleDeposit(order) {
             const deadline = new Date(order.expires_at);
             if (deadline.getTime() <= Date.now()) {
-                showDetails(`Заявка #${order.id}`, ['Срок отправки по заявке истёк.']);
+                showDetails(`Заявка #${order.id}`, ['Срок отправки по заявке истёк.', ...orderLines(order)], null, null, {...order, status: 'Истекла'});
                 return;
             }
             const lines = [
@@ -1104,7 +1153,8 @@
             ];
             if (order.deposit_memo) lines.splice(2, 0, `Тег или Memo: ${order.deposit_memo}`);
             const busy = reportingSales.has(order.id);
-            showDetails(`Заявка #${order.id}`, lines, 'Я отправил криптовалюту', busy ? null : () => reportSaleSent(order));
+            lines.unshift(`Статус: ${order.status}`, ...orderLines(order));
+            showDetails(`Заявка #${order.id}`, lines, 'Я отправил криптовалюту', busy ? null : () => reportSaleSent(order), order);
         }
 
         async function reportSaleSent(order) {
@@ -1262,8 +1312,7 @@
                     const details = [`Статус: ${order.status}`, ...lines, date.textContent];
                     if (order.network) details.push(`Сеть отправки: ${order.network}`);
                     if (order.payment_method) details.push(`Способ выплаты: ${order.payment_method}`);
-                    showDetails(`Заявка #${order.id}`, details,
-                        'Помощь по заявке', () => openSupportChat(order.id));
+                    showDetails(`Заявка #${order.id}`, details, null, null, order);
                 });
                 return card;
             }));
@@ -1277,7 +1326,21 @@
             const request = ++ordersRequest;
             const list = document.getElementById('orders-list');
             for (const button of orderFilters) button.disabled = true;
-            list.textContent = 'Загружаем заявки…';
+            list.setAttribute('aria-busy', 'true');
+            if (!list.querySelector('button.order-card')) {
+                const placeholders = Array.from({length: 3}, () => {
+                    const card = document.createElement('div');
+                    card.className = 'order-card order-placeholder';
+                    card.setAttribute('aria-hidden', 'true');
+                    for (let i = 0; i < 3; i++) {
+                        const line = document.createElement('span');
+                        line.className = 'loading-placeholder';
+                        card.append(line);
+                    }
+                    return card;
+                });
+                list.replaceChildren(...placeholders);
+            }
             document.getElementById('empty-orders').style.display = 'none';
             try {
                 const response = await fetch('/api/my_orders', {
@@ -1288,9 +1351,13 @@
                 if (request !== ordersRequest) return;
                 loadedOrders = data.orders || [];
                 renderOrders();
-                for (const button of orderFilters) button.disabled = false;
             } catch (error) {
-                if (request === ordersRequest) list.textContent = error.message;
+                if (request === ordersRequest && !list.querySelector('button.order-card')) list.textContent = error.message;
+            } finally {
+                if (request === ordersRequest) {
+                    list.removeAttribute('aria-busy');
+                    for (const button of orderFilters) button.disabled = false;
+                }
             }
         }
 
