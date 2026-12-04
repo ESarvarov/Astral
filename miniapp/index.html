@@ -626,36 +626,15 @@
     </div>
 
     <script>
-        let navigationAudio;
+        const navigationAudio = new Audio('/static/bubble-pop.mp3');
+        navigationAudio.preload = 'auto';
 
-        async function playNavigationBubble(event) {
+        function playNavigationBubble(event) {
             if (!event.target.closest('button.nav-item')) return;
-            const Audio = window.AudioContext || window.webkitAudioContext;
-            if (!Audio) return;
-
-            try {
-                navigationAudio ??= new Audio();
-                const audio = navigationAudio;
-                if (audio.state === 'suspended') await audio.resume();
-                if (audio.state !== 'running') return;
-
-                const now = audio.currentTime;
-                for (const [delay, start, end, volume] of [[0, 360, 610, .085], [.048, 900, 325, .13]]) {
-                    const time = now + delay;
-                    const tone = audio.createOscillator();
-                    const gain = audio.createGain();
-                    tone.frequency.setValueAtTime(start, time);
-                    tone.frequency.exponentialRampToValueAtTime(end, time + .075);
-                    gain.gain.setValueAtTime(.001, time);
-                    gain.gain.exponentialRampToValueAtTime(volume, time + .008);
-                    gain.gain.exponentialRampToValueAtTime(.001, time + .085);
-                    tone.connect(gain).connect(audio.destination);
-                    tone.start(time);
-                    tone.stop(time + .09);
-                }
-            } catch {
+            navigationAudio.currentTime = 0;
+            navigationAudio.play().catch(() => {
                 // Some Telegram clients block audio playback.
-            }
+            });
         }
 
         document.querySelector('.bottom-nav').addEventListener('click', playNavigationBubble);
