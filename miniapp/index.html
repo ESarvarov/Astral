@@ -417,7 +417,14 @@
         body.amount-editing .bottom-nav { display: none; }
         input[inputmode="decimal"] { scroll-margin-block: 20px; }
         .asset-picker { width:100%; min-width:0; border:1px solid var(--border-color); border-radius:16px; background:var(--bg-input); }
-        .asset-picker summary { cursor:pointer; padding:12px; }
+        .asset-picker summary { position:relative; cursor:pointer; list-style:none; padding:12px 28px 12px 12px; }
+        .asset-picker summary::-webkit-details-marker { display:none; }
+        .asset-picker summary::after {
+            content:""; position:absolute; inset-inline-end:7px; top:50%;
+            width:5px; height:5px; border:solid currentColor; border-width:0 2px 2px 0;
+            transform:translateY(-65%) rotate(45deg); pointer-events:none;
+        }
+        .asset-picker[open] summary::after { transform:translateY(-30%) rotate(225deg); }
         .asset-picker[open] summary { border-bottom:1px solid var(--border-color); }
         .asset-choice { display:grid; grid-template-columns:30px minmax(0,1fr) auto; align-items:center; gap:9px; width:100%; border:0; border-radius:12px; background:transparent; color:var(--text-main); padding:10px; text-align:left; cursor:pointer; }
         .asset-choice[aria-pressed="true"] { background:#9d4edd24; }
