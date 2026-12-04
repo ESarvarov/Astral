@@ -40,6 +40,57 @@ function exchangeWizard(mode) {
         body.append(caption, input);
     }
 
+    function currencyPicker() {
+        const assets = Object.keys(config.networks);
+        if (!assets.includes(draft.currency)) draft.currency = assets[0];
+        const picker = document.createElement('details');
+        picker.className = 'asset-picker';
+        const title = document.createElement('summary');
+        title.textContent = 'Криптовалюта · ' + draft.currency;
+        picker.append(title);
+        const icons = {BTC:'₿', ETH:'♦', USDT:'₮', TON:'◈', SOL:'≋'};
+        for (const asset of assets) {
+            const choice = document.createElement('button');
+            choice.type = 'button';
+            choice.className = 'asset-choice';
+            choice.setAttribute('aria-pressed', String(asset === draft.currency));
+            const icon = document.createElement('span');
+            icon.className = 'asset-symbol';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = icons[asset] || asset.slice(0, 1);
+            const logo = document.querySelector('#price-' + asset.toLowerCase())?.closest('.coin-card')?.querySelector('img');
+            if (logo) icon.replaceChildren(logo.cloneNode());
+            const name = document.createElement('strong');
+            name.textContent = asset;
+            const rate = document.createElement('span');
+            rate.className = 'asset-rate';
+            rate.dataset.assetRate = asset;
+            choice.append(icon, name, rate);
+            choice.onclick = () => {
+                if (draft.currency !== asset) {
+                    draft.currency = asset;
+                    draft.network = '';
+                    draft.wallet = '';
+                }
+                render();
+                body.querySelector('summary').focus();
+            };
+            picker.append(choice);
+        }
+        body.append(picker);
+        updateAssetRates();
+    }
+
+    function updateAssetRates() {
+        for (const label of body.querySelectorAll('[data-asset-rate]')) {
+            const rate = currentRates[label.dataset.assetRate] / currentRates.RUB;
+            label.textContent = Number.isFinite(rate) && rate > 0
+                ? rate.toLocaleString('ru-RU', {maximumFractionDigits:2}) + ' ₽'
+                : 'Курс недоступен';
+        }
+    }
+    document.addEventListener('astral-rates', updateAssetRates);
+
     function summary(rows) {
         const list = document.createElement('dl');
         list.className = 'buy-summary';
@@ -72,7 +123,7 @@ function exchangeWizard(mode) {
         }
         const options = values => values.map(v => [v, v]);
         if (step === 0) {
-            field('Криптовалюта', 'currency', options(Object.keys(config.networks)));
+            currencyPicker();
             field(sell ? 'Сеть отправки' : 'Сеть получения', 'network', options(config.networks[draft.currency]));
         } else if (step === 1) {
             field(sell ? 'Способ выплаты' : 'Способ оплаты', 'payment_method', sell ? Object.entries(config.payment_methods) : options(config.methods));

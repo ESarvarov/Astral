@@ -35,7 +35,7 @@
             background: var(--bg-gradient);
             color: var(--text-main);
             /* Увеличиваем верхний отступ до 100px, чтобы точно не перекрывало */
-            padding: 100px 16px 90px 16px; 
+            padding: var(--app-top, 18px) 16px 90px;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
@@ -235,7 +235,7 @@
         .order-filters [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
         .profile-list { display: grid; gap: 8px; }
         .profile-list button { width: 100%; text-align: left; margin: 0; min-height: 44px; }
-        .home-greeting { display: grid; justify-items: center; gap: 12px; padding: 18px 0 10px; text-align: center; }
+        .home-greeting { display: grid; justify-items: center; gap: 12px; padding: 0 0 10px; text-align: center; }
         .home-greeting h1 { margin: 0; font-size: 21px; }
         .home-greeting .avatar { margin: 0; }
         .home-section { display: grid; gap: 9px; }
@@ -414,6 +414,15 @@
         #swap-controls { margin-top: 16px; }
         #swap-controls button { width:100%; margin:0; }
         #swap-panel .buy-meter { margin-top:10px; }
+        body.amount-editing .bottom-nav { display: none; }
+        input[inputmode="decimal"] { scroll-margin-block: 20px; }
+        .asset-picker { width:100%; min-width:0; border:1px solid var(--border-color); border-radius:16px; background:var(--bg-input); }
+        .asset-picker summary { cursor:pointer; padding:12px; }
+        .asset-picker[open] summary { border-bottom:1px solid var(--border-color); }
+        .asset-choice { display:grid; grid-template-columns:30px minmax(0,1fr) auto; align-items:center; gap:9px; width:100%; border:0; border-radius:12px; background:transparent; color:var(--text-main); padding:10px; text-align:left; cursor:pointer; }
+        .asset-choice[aria-pressed="true"] { background:#9d4edd24; }
+        .asset-symbol { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#9d4edd24; color:var(--accent-hover); }
+        .asset-rate { color:var(--text-muted); font-size:12px; }
     </style>
 </head>
 <body>
@@ -684,6 +693,22 @@
         document.querySelector('.bottom-nav').addEventListener('click', playNavigationBubble);
         const tg = window.Telegram.WebApp;
         tg.expand();
+        function updateTopInset() {
+            const inset = tg.safeAreaInset?.top || 0;
+            document.body.style.setProperty('--app-top', (inset ? inset + 12 : 18) + 'px');
+        }
+        updateTopInset();
+        tg.onEvent?.('safeAreaChanged', updateTopInset);
+
+        function revealAmount() {
+            const field = document.activeElement;
+            const editing = field?.matches('#tab-exchange input[inputmode="decimal"]') && matchMedia('(pointer: coarse)').matches;
+            document.body.classList.toggle('amount-editing', editing);
+            if (editing) requestAnimationFrame(() => field.scrollIntoView({block:'center', inline:'nearest'}));
+        }
+        document.addEventListener('focusin', revealAmount);
+        document.addEventListener('focusout', () => requestAnimationFrame(revealAmount));
+        window.visualViewport?.addEventListener('resize', revealAmount);
         tg.setHeaderColor('#0f0c1b');
         tg.setBackgroundColor('#0f0c1b');
 
@@ -909,6 +934,7 @@
                 const data = await response.json();
                 if (!response.ok || !data.rates) throw new Error('Не удалось получить курсы');
                 currentRates = data.rates;
+                document.dispatchEvent(new Event("astral-rates"));
                 const rub = Number(currentRates.RUB);
                 for (const [ticker, decimals] of [['BTC', 0], ['ETH', 0], ['LTC', 2], ['XMR', 0], ['USDT', 2]]) {
                     const value = Number(currentRates[ticker]) / rub;
@@ -1408,19 +1434,19 @@
             }
         }
 
-        window.onload = function() {
+        document.addEventListener("DOMContentLoaded", () => {
             loadRates();
             setInterval(() => {
                 if (!document.hidden) loadRates();
             }, 60000);
-        };
+        });
         function redirectToTelegram() {
             window.location.href = "https://t.me/domyfavorandesarvarov_bot";
         }
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js"></script>
+<script src="/static/exchange-wizard.js?v=asset-picker"></script>
 <script src="/static/swap-wizard.js"></script>
 </body>
 </html>
