@@ -1,19 +1,22 @@
-const startBuy = (() => {
-    const panel = document.getElementById('buy-panel');
-    const body = document.getElementById('buy-body');
-    const back = document.getElementById('buy-back');
-    const next = document.getElementById('buy-next');
-    const note = document.getElementById('buy-note');
-    const titles = ['Что покупаете?', 'Как хотите оплатить?', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
+function exchangeWizard(mode) {
+    const sell = mode === 'sell';
+    const element = key => document.getElementById(mode + '-' + key);
+    const panel = element('panel');
+    const body = element('body');
+    const back = element('back');
+    const next = element('next');
+    const note = element('note');
+    const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Что покупаете?', 'Как хотите оплатить?', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
     let config, quote, order, busy = false, step = 0;
-    const draft = {currency: '', network: '', payment_method: '', amount_mode: 'fiat', amount: '', wallet: ''};
+    const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
     function field(label, key, choices, placeholder) {
         const input = document.createElement(choices ? 'select' : 'input');
+        if (sell && key === 'wallet') input.maxLength = 120;
         const caption = document.createElement('label');
         caption.className = 'buy-label';
         caption.textContent = label;
-        input.id = 'buy-' + key;
+        input.id = mode + '-' + key;
         caption.htmlFor = input.id;
         if (choices) {
             for (const [value, text] of choices) input.add(new Option(text, value));
@@ -55,38 +58,50 @@ const startBuy = (() => {
         note.textContent = '';
         back.hidden = step === 0 || Boolean(order);
         next.textContent = 'Далее';
-        panel.querySelector('.buy-meter span').style.width = (step + 1) / titles.length * 100 + '%';
-        document.getElementById('buy-step').textContent = 'Шаг ' + (step + 1) + ' из ' + titles.length;
-        document.getElementById('buy-title').textContent = order ? 'Заявка №' + order.id : titles[step];
+        const qr = sell && draft.payment_method === 'qr';
+        const count = qr ? 5 : titles.length;
+        const current = qr && step === 6 ? 5 : step + 1;
+        panel.querySelector('.buy-meter span').style.width = current / count * 100 + '%';
+        element('step').textContent = 'Шаг ' + current + ' из ' + count;
+        element('title').textContent = order ? 'Заявка №' + order.id : titles[step];
         if (!config) { next.textContent = 'Повторить'; return; }
         if (order) {
-            summary([['Статус', order.status], ['Реквизиты', order.details]]);
+            summary(sell ? [['Статус при создании', order.status]] : [['Статус', order.status], ['Реквизиты', order.details]]);
             next.textContent = 'К заявкам';
             return;
         }
         const options = values => values.map(v => [v, v]);
         if (step === 0) {
             field('Криптовалюта', 'currency', options(Object.keys(config.networks)));
-            field('Сеть получения', 'network', options(config.networks[draft.currency]));
+            field(sell ? 'Сеть отправки' : 'Сеть получения', 'network', options(config.networks[draft.currency]));
         } else if (step === 1) {
-            field('Способ оплаты', 'payment_method', options(config.methods));
+            field(sell ? 'Способ выплаты' : 'Способ оплаты', 'payment_method', sell ? Object.entries(config.payment_methods) : options(config.methods));
         } else if (step === 2) {
-            field('Как указать сумму', 'amount_mode', [['fiat', 'Сколько заплачу'], ['crypto', 'Сколько получу']]);
+            field('Как указать сумму', 'amount_mode', [['fiat', sell ? 'Сколько получу в рублях' : 'Сколько заплачу'], ['crypto', sell ? 'Сколько отдам' : 'Сколько получу']]);
             field(draft.amount_mode === 'fiat' ? 'Сумма в RUB' : 'Количество ' + draft.currency, 'amount', null, '0');
             next.textContent = 'Рассчитать';
         } else if (step === 4) {
+            if (sell) {
+                field('Номер карты или телефон СБП и банк', 'wallet', null, 'Введите реквизиты выплаты');
+                next.textContent = 'Проверить реквизиты';
+                return;
+            }
             field('Адрес кошелька · ' + draft.network, 'wallet', null, 'Вставьте адрес получения');
             next.textContent = 'Проверить адрес';
         } else {
             const format = (n, digits) => n.toLocaleString('ru-RU', {maximumSignificantDigits: digits});
-            const rows = step === 5 ? [] : [
+            const rows = step === 5 ? [] : sell ? [
+                ['Отдаёте', format(quote.amount, 12) + ' ' + draft.currency], ['К выплате', format(quote.total, 12) + ' ₽'],
+                ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Комиссия', quote.commission_percent + '%'],
+                ['Минимальная выплата', format(quote.minimum_payout, 12) + ' ₽'], ['Способ выплаты', config.payment_methods[draft.payment_method]]
+            ] : [
                 ['К оплате', format(quote.fiat, 12) + ' ₽'], ['К получению', format(quote.crypto, 12) + ' ' + draft.currency],
                 ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Способ оплаты', draft.payment_method]
             ];
             rows.push(['Сеть', draft.network]);
-            if (step >= 5) rows.push(['Адрес', draft.wallet.trim()]);
+            if (step >= 5 && (!sell || draft.payment_method === 'card')) rows.push([sell ? 'Реквизиты' : 'Адрес', draft.wallet.trim()]);
             summary(rows);
-            next.textContent = step === 3 ? 'Подтвердить расчёт' : step === 5 ? 'Подтвердить адрес' : 'Создать заявку';
+            next.textContent = step === 3 ? 'Подтвердить расчёт' : step === 5 ? (sell ? 'Подтвердить реквизиты' : 'Подтвердить адрес') : 'Создать заявку';
         }
     }
 
@@ -100,7 +115,12 @@ const startBuy = (() => {
                 note.textContent = 'Загружаем направления…';
                 const response = await fetch('/api/config', {cache:'no-store'});
                 if (!response.ok) throw Error();
-                const data = (await response.json()).buy;
+                const configData = await response.json();
+                const data = sell && configData.sale ? {...configData.sale,
+                    networks:Object.fromEntries(Object.entries(configData.sale.networks).map(([asset, nets]) => [asset, nets.map(net => net.name)])),
+                    methods:Object.keys(configData.sale.payment_methods)
+                } : configData.buy;
+                if (sell && !configData.sale) throw Error();
                 if (!Object.keys(data?.networks || {}).length || !data.methods?.length) throw Error();
                 config = data;
             } else if (order) {
@@ -109,19 +129,25 @@ const startBuy = (() => {
                 switchTab('orders', tab);
             } else {
                 const amountText = draft.amount.trim().replace(',', '.');
-                const payload = {...draft, amount:Number(amountText)};
+                const payload = {currency:draft.currency, network:draft.network, amount_mode:draft.amount_mode, amount:Number(amountText)};
                 if (step === 2) {
                     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountText) || !Number.isFinite(payload.amount) || payload.amount <= 0)
                         throw Error('Введите положительную сумму.');
-                    quote = await saleRequest('/api/buy/quote', payload);
+                    quote = await saleRequest('/api/' + mode + '/quote', payload);
                 }
-                if (step === 4) {
+                if (step === 3 && sell && quote.total < quote.minimum_payout) throw Error('Сумма выплаты ниже минимума. Вернитесь и измените сумму.');
+                if (step === 4 && sell && draft.wallet.replace(/\D/g, '').length < 10) throw Error('Введите номер карты или телефон СБП и банк.');
+                if (step === 4 && !sell) {
                     if (!draft.wallet.trim()) throw Error('Введите адрес кошелька.');
                     await saleRequest('/api/buy/address', {network:draft.network, wallet:draft.wallet.trim()});
                 }
                 if (step === 6) {
-                    order = await saleRequest('/api/buy/orders', {...payload, quoted_rate:quote.rate});
-                } else step++;
+                    order = await saleRequest('/api/' + mode + '/orders', sell ? {
+                        ...payload, payment_method:draft.payment_method, quoted_rate:quote.rate, quoted_commission:quote.commission_percent,
+                        wallet_address:draft.payment_method === 'card' ? draft.wallet.trim() : ''
+                    } : {...payload, payment_method:draft.payment_method, wallet:draft.wallet, quoted_rate:quote.rate});
+                    if (sell) showSaleDeposit(order);
+                } else step += sell && step === 3 && draft.payment_method === 'qr' ? 3 : 1;
             }
             render();
         } catch (error) {
@@ -129,7 +155,7 @@ const startBuy = (() => {
             note.textContent = error.message && error.message !== 'Failed to fetch' ? error.message : 'Не удалось получить данные. Попробуйте ещё раз.';
             if (!config) next.textContent = 'Повторить';
             if (step === 6 && error.status === 503) {
-                back.textContent = 'Изменить способ оплаты';
+                back.textContent = sell ? 'Изменить сеть' : 'Изменить способ оплаты';
                 back.dataset.payment = 'true';
             }
         } finally {
@@ -139,7 +165,7 @@ const startBuy = (() => {
     }
     back.onclick = () => {
         if (busy) return;
-        step = back.dataset.payment ? 1 : Math.max(0, step - 1);
+        step = back.dataset.payment ? (sell ? 0 : 1) : sell && step === 6 && draft.payment_method === 'qr' ? 3 : Math.max(0, step - 1);
         delete back.dataset.payment;
         back.textContent = 'Назад';
         render();
@@ -148,4 +174,6 @@ const startBuy = (() => {
     return () => {
         if (!config && !busy) { render(); void advance(); }
     };
-})();
+}
+const startBuy = exchangeWizard('buy');
+const startSell = exchangeWizard('sell');

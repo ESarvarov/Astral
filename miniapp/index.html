@@ -398,18 +398,22 @@
         @media (prefers-reduced-motion: reduce) {
             .astral-dialog.order-sheet[open] { animation: none; }
         }
-        #buy-panel { padding-top: 4px; }
+        :is(#buy-panel, #sell-panel, #swap-panel) { padding-top: 4px; }
         .buy-meter { height: 4px; border-radius: 4px; background: var(--border-color); margin-bottom: 14px; }
         .buy-meter span { display:block; height:100%; background:var(--accent-primary); border-radius:inherit; transition:width .2s; }
-        #buy-step, #buy-note, .buy-label { color:var(--text-muted); font-size:13px; }
-        #buy-title { font-size:21px; margin:6px 0 16px; }
-        #buy-body { display:grid; gap:10px; }
-        #buy-body select, #buy-body input { width:100%; padding:12px; font-size:16px; border:1px solid var(--border-color); border-radius:12px; color:var(--text-main); background:var(--bg-input); }
+        :is(#buy-step, #sell-step, #swap-step), :is(#buy-note, #sell-note, #swap-note), .buy-label { color:var(--text-muted); font-size:13px; }
+        :is(#buy-title, #sell-title, #swap-title) { font-size:21px; margin:6px 0 16px; }
+        :is(#buy-body, #sell-body, #swap-controls) { display:grid; gap:10px; }
+        :is(#buy-body, #sell-body, #swap-controls) select, :is(#buy-body, #sell-body, #swap-controls) input { width:100%; padding:12px; font-size:16px; border:1px solid var(--border-color); border-radius:12px; color:var(--text-main); background:var(--bg-input); }
         .buy-summary { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:baseline; }
         .buy-summary dd { text-align:right; overflow-wrap:anywhere; }
         .buy-actions { display:flex; align-items:stretch; gap:8px; margin-top:14px; }
         .buy-actions button { margin:0; } .buy-actions .btn { flex:1; }
-        #buy-note:not(:empty) { margin-top:12px; line-height:1.5; }
+        :is(#buy-note, #sell-note, #swap-note):not(:empty) { margin-top:12px; line-height:1.5; }
+        #swap-description { white-space: pre-line; line-height: 1.55; overflow-wrap: anywhere; }
+        #swap-controls { margin-top: 16px; }
+        #swap-controls button { width:100%; margin:0; }
+        #swap-panel .buy-meter { margin-top:10px; }
     </style>
 </head>
 <body>
@@ -494,8 +498,7 @@
                 <button type="button" data-mode="sell" aria-pressed="true">Продать</button>
                 <button type="button" data-mode="swap" aria-pressed="false">Swap</button>
             </div>
-            <p id="exchange-mode-note" class="exchange-note" role="status" hidden></p>
-            <section id="buy-panel" hidden aria-label="Покупка криптовалюты">
+                <section id="buy-panel" hidden aria-label="Покупка криптовалюты">
                 <div class="buy-meter"><span></span></div>
                 <small id="buy-step"></small>
                 <h2 id="buy-title"></h2>
@@ -506,101 +509,25 @@
                     <button class="btn" id="buy-next" type="button">Далее</button>
                 </div>
             </section>
-            <div id="exchange-fields">
-            <div class="input-group">
-                <label for="sale-network">Сеть отправки</label>
-                <select id="sale-network"></select>
-                <p id="sale-availability" class="exchange-note" role="status">Проверяем доступность реквизитов…</p>
-            </div>
-            <div class="input-group">
-                <label for="sale-payment">Способ выплаты</label>
-                <select id="sale-payment"></select>
-            </div>
-            <div class="input-group">
-                <label for="sale-amount-mode">Указать</label>
-                <select id="sale-amount-mode">
-                    <option value="crypto">Сумму криптовалюты</option>
-                    <option value="fiat">Сумму к получению в RUB</option>
-                </select>
-            </div>
-            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px;">Отдаете</div>
-
-            <!-- Кастомный селект для ОТДАЕТЕ -->
-            <div class="input-group" style="margin-bottom: 10px;">
-                <div class="currency-select" onclick="toggleDropdown('from-dropdown')">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <img id="from-currency-icon" src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="coin-icon-img" alt="icon">
-                        <span id="from-currency-label">Bitcoin (BTC)</span>
-                    </div>
-                    <div class="arrow-wrapper">
-                        <span class="arrow-label">Выбор валюты</span>
-                        <svg class="dropdown-arrow animated-arrow" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="6 9 12 15 18 9"></polyline>
-                        </svg>
-                    </div>
+            <section id="sell-panel" hidden aria-label="Продажа криптовалюты">
+                <div class="buy-meter"><span></span></div>
+                <small id="sell-step"></small>
+                <h2 id="sell-title"></h2>
+                <div id="sell-body"></div>
+                <p id="sell-note" role="status"></p>
+                <div class="buy-actions">
+                    <button class="detail-dismiss" id="sell-back" type="button">Назад</button>
+                    <button class="btn" id="sell-next" type="button">Далее</button>
                 </div>
-                <div id="from-dropdown" class="custom-dropdown">
-                    <div class="dropdown-item" onclick="selectCurrency('from', 'BTC', 'Bitcoin (BTC)', 'https://assets.coingecko.com/coins/images/1/large/bitcoin.png')">
-                        <img src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="dropdown-icon"> Bitcoin (BTC)
-                    </div>
-                    <div class="dropdown-item" onclick="selectCurrency('from', 'ETH', 'Ethereum (ETH)', 'https://assets.coingecko.com/coins/images/279/large/ethereum.png')">
-                        <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" class="dropdown-icon"> Ethereum (ETH)
-                    </div>
-                    <div class="dropdown-item" onclick="selectCurrency('from', 'USDT', 'USDT', 'https://assets.coingecko.com/coins/images/325/large/Tether.png')">
-                        <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="dropdown-icon"> USDT
-                    </div>
-                </div>
-                <input type="number" id="amount-to-send" placeholder="0.00">
-            </div>
-
-            <div style="font-size: 13px; color: var(--text-muted); margin: 15px 0 10px 0; text-transform: uppercase; letter-spacing: 1px;">Получаете</div>
-
-            <!-- Кастомный селект для ПОЛУЧАЕТЕ -->
-            <div class="input-group" style="margin-bottom: 10px;">
-                <div class="currency-select" onclick="toggleDropdown('to-dropdown')">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <!-- Скрываем обычную картинку -->
-                        <img id="to-currency-icon" src="" class="coin-icon-img" style="display: none;" alt="icon">
-                        
-                        <!-- Показываем SVG рубля по умолчанию -->
-                        <svg id="to-currency-icon-svg" class="coin-icon-img" viewBox="0 0 100 100" style="display: inline-block;">
-                            <circle cx="50" cy="50" r="50" fill="#1b8a5a" />
-                            <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
-                        </svg>
-                        
-                        <span id="to-currency-label">RUB</span>
-                    </div>
-                    <div class="arrow-wrapper">
-                        <span class="arrow-label">Выбор валюты</span>
-                        <svg class="dropdown-arrow animated-arrow" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-secondary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="6 9 12 15 18 9"></polyline>
-                        </svg>
-                    </div>
-                </div>
-                <div id="to-dropdown" class="custom-dropdown">
-                    <div class="dropdown-item" onclick="selectCurrency('to', 'RUB', 'RUB', 'SVG_RUB')">
-                        <svg class="dropdown-icon" viewBox="0 0 100 100">
-                            <circle cx="50" cy="50" r="50" fill="#1b8a5a" />
-                            <path d="M35 22 L35 45 L50 45 C 63 45, 70 38, 70 30 C 70 22, 63 15, 50 15 L35 15 M 35 45 L35 85 M 28 55 L 55 55 M 28 70 L 55 70" stroke="white" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
-                        </svg> RUB
-                    </div>
-                </div>
-                <input type="number" id="amount-to-receive" placeholder="0.00" readonly>
-            </div>
-
-            <div class="input-group" id="sale-payout-details" style="margin-top: 15px;">
-                <label for="wallet-address">Реквизиты для выплаты</label>
-                <input type="text" id="wallet-address" maxlength="120" autocomplete="off" placeholder="Номер карты или телефон СБП и банк" style="font-size: 15px;">
-            </div>
-
-            <div class="rate-row">
-                <span>Курс обмена:</span>
-                <strong id="current-rate">Загрузка...</strong>
-            </div>
-            <p id="sale-quote-note" class="exchange-note" role="status"></p>
-
-            <button class="btn" id="submit-btn" disabled>Проверить условия</button>
-            </div>
+            </section>
+            <section id="swap-panel" hidden aria-label="Тестовый Swap">
+                <small class="buy-label">ТЕСТОВЫЙ SWAP · Не отправляйте реальные средства</small>
+                <div class="buy-meter"><span></span></div>
+                <h2 id="swap-title"></h2>
+                <p id="swap-description"></p>
+                <div id="swap-controls"></div>
+                <p id="swap-note" role="status"></p>
+            </section>
         </div>
 
     </div>
@@ -886,80 +813,18 @@
         }
 
         let currentRates = {};
-        let currentFromCurrency = 'BTC';
-        let currentToCurrency = 'RUB';
-
-        function toggleDropdown(id) {
-            document.querySelectorAll('.custom-dropdown').forEach(el => {
-                if (el.id !== id) el.classList.remove('show');
-            });
-            document.querySelectorAll('.currency-select').forEach(el => el.classList.remove('open'));
-            const dropdown = document.getElementById(id);
-            const selectContainer = dropdown.previousElementSibling;
-            dropdown.classList.toggle('show');
-            selectContainer.classList.toggle('open');
-        }
-
-        function selectCurrency(type, value, label, iconUrl) {
-            if (type === 'from') {
-                currentFromCurrency = value;
-                document.getElementById('from-currency-label').innerText = label;
-                const icon = document.getElementById('from-currency-icon');
-                if (iconUrl) icon.src = iconUrl;
-                icon.style.display = iconUrl ? 'inline-block' : 'none';
-                updateSaleNetworks();
-            } else {
-                currentToCurrency = value;
-                document.getElementById('to-currency-label').innerText = label;
-                
-                const toIconImg = document.getElementById('to-currency-icon');
-                const toIconSvg = document.getElementById('to-currency-icon-svg');
-
-                if (value === 'RUB') {
-                    toIconImg.style.display = 'none';
-                    toIconSvg.style.display = 'inline-block';
-                } else {
-                    toIconSvg.style.display = 'none';
-                    toIconImg.style.display = 'inline-block';
-                    toIconImg.src = iconUrl;
-                }
-            }
-            
-            document.querySelectorAll('.custom-dropdown').forEach(el => el.classList.remove('show'));
-            document.querySelectorAll('.currency-select').forEach(el => el.classList.remove('open'));
-            
-            calculate();
-        }
-
-        document.addEventListener('click', function(event) {
-            if (!event.target.closest('.currency-select') && !event.target.closest('.custom-dropdown')) {
-                document.querySelectorAll('.custom-dropdown').forEach(el => el.classList.remove('show'));
-                document.querySelectorAll('.currency-select').forEach(el => el.classList.remove('open'));
-            }
-        });
-
-        const amountInput = document.getElementById('amount-to-send');
-        const receiveInput = document.getElementById('amount-to-receive');
-        const rateText = document.getElementById('current-rate');
-        const submitBtn = document.getElementById('submit-btn');
-        const payoutInput = document.getElementById('wallet-address');
-        const modeNote = document.getElementById('exchange-mode-note');
         const dialog = document.getElementById('astral-dialog');
-        let submitting = false;
-
-        const unavailable = {
-            swap: 'В Mini App пока нет доступных направлений для Swap.'
-        };
         document.querySelectorAll('[data-mode]').forEach(button => {
             button.addEventListener('click', () => {
-                const reason = unavailable[button.dataset.mode];
-                document.querySelectorAll('[data-mode]').forEach(item =>
-                    item.setAttribute('aria-pressed', String(item === button)));
-                document.getElementById('exchange-fields').hidden = button.dataset.mode !== 'sell';
-                document.getElementById('buy-panel').hidden = button.dataset.mode !== 'buy';
-                if (button.dataset.mode === 'buy') startBuy();
-                modeNote.hidden = !reason;
-                modeNote.textContent = reason || '';
+                const mode = button.dataset.mode;
+                for (const item of document.querySelectorAll('[data-mode]')) {
+                    const active = item === button;
+                    item.setAttribute('aria-pressed', String(active));
+                    document.getElementById(item.dataset.mode + '-panel').hidden = !active;
+                }
+                if (mode === 'buy') startBuy();
+                if (mode === 'sell') startSell();
+                if (mode === 'swap') startSwap();
             });
         });
 
@@ -972,7 +837,6 @@
             if (['buy', 'sell', 'swap'].includes(mode)) {
                 document.querySelector(`[data-mode="${mode}"]`).click();
             }
-            void loadSaleConfig();
         }
 
         function confirmHomeSupport() {
@@ -1005,6 +869,7 @@
                 if (progress) body.prepend(progress);
             }
             const button = document.getElementById('dialog-action');
+            button.disabled = false;
             button.hidden = !action;
             button.textContent = actionLabel || '';
             button.onclick = () => {
@@ -1073,118 +938,7 @@
             }
         }
 
-        const saleNetwork = document.getElementById('sale-network');
-        const salePayment = document.getElementById('sale-payment');
-        const saleAmountMode = document.getElementById('sale-amount-mode');
-        const saleAvailability = document.getElementById('sale-availability');
-        const saleQuoteNote = document.getElementById('sale-quote-note');
-        const depositUnavailable = 'Реквизиты для депозита в выбранной сети временно недоступны.';
-        let saleConfig;
-        let saleConfigLoading = false;
-        let quoteTimer;
-        let quoteRevision = 0;
-        let currentQuote = null;
         const reportingSales = new Set();
-
-        async function loadSaleConfig() {
-            if (saleConfigLoading) return;
-            saleConfigLoading = true;
-            try {
-                const response = await fetch('/api/config', { cache: 'no-store' });
-                if (!response.ok) throw new Error();
-                const { sale } = await response.json();
-                if (!sale?.networks || !sale.payment_methods) throw new Error();
-                const previousMethod = salePayment.value;
-                saleConfig = sale;
-                salePayment.replaceChildren(...Object.entries(sale.payment_methods).map(
-                    ([code, name]) => new Option(name, code)
-                ));
-                if (previousMethod in sale.payment_methods) salePayment.value = previousMethod;
-                const dropdown = document.getElementById('from-dropdown');
-                dropdown.querySelectorAll('[data-extra-sale-asset]').forEach(item => item.remove());
-                for (const currency of Object.keys(sale.networks)) {
-                    if (['BTC', 'ETH', 'USDT'].includes(currency)) continue;
-                    const item = document.createElement('button');
-                    item.type = 'button';
-                    item.className = 'dropdown-item detail-dismiss';
-                    item.dataset.extraSaleAsset = '';
-                    item.textContent = currency;
-                    item.addEventListener('click', () => selectCurrency('from', currency, currency, ''));
-                    dropdown.append(item);
-                }
-                updateSaleNetworks();
-                updateSaleReview();
-                calculate();
-            } catch {
-                saleConfig = null;
-                saleAvailability.textContent = 'Не удалось проверить доступность. Откройте форму обмена заново.';
-                calculate();
-            } finally {
-                saleConfigLoading = false;
-            }
-        }
-
-        function updateSaleNetworks() {
-            const previous = saleNetwork.value;
-            const networks = saleConfig?.networks[currentFromCurrency] || [];
-            saleNetwork.replaceChildren(...networks.map(({ name, deposit_available }) =>
-                new Option(deposit_available ? name : `${name} · депозит недоступен`, name)
-            ));
-            if (networks.some(network => network.name === previous)) saleNetwork.value = previous;
-            else if (networks.length > 1) saleNetwork.value = networks.find(network => network.deposit_available)?.name || networks[0].name;
-        }
-
-        function saleDepositAvailable() {
-            return saleConfig?.networks[currentFromCurrency]?.find(network => network.name === saleNetwork.value)?.deposit_available;
-        }
-
-        function updateSaleReview() {
-            const card = salePayment.value === 'card';
-            document.getElementById('sale-payout-details').hidden = Boolean(salePayment.value) && !card;
-            const validPayout = !card || payoutInput.value.trim().replace(/\D/g, '').length >= 10;
-            submitBtn.disabled = submitting || !user || !tg.initData || !salePayment.value || !validPayout ||
-                !currentQuote || currentQuote.total < currentQuote.minimum_payout;
-        }
-
-        function calculate() {
-            clearTimeout(quoteTimer);
-            const revision = ++quoteRevision;
-            currentQuote = null;
-            updateSaleReview();
-            if (saleConfig) {
-                saleAvailability.textContent = saleDepositAvailable() ? '' : depositUnavailable;
-            }
-            const fiat = saleAmountMode.value === 'fiat';
-            amountInput.readOnly = fiat;
-            receiveInput.readOnly = !fiat;
-            const input = fiat ? receiveInput : amountInput;
-            const output = fiat ? amountInput : receiveInput;
-            output.value = '';
-            saleQuoteNote.textContent = '';
-            rateText.textContent = '—';
-            const amount = Number(input.value);
-            if (!saleConfig || !saleNetwork.value || currentToCurrency !== 'RUB' || !Number.isFinite(amount) || amount <= 0) return;
-            const draft = {
-                currency: currentFromCurrency, network: saleNetwork.value,
-                amount_mode: saleAmountMode.value, amount
-            };
-            rateText.textContent = 'Рассчитываем…';
-            quoteTimer = setTimeout(async () => {
-                try {
-                    const quote = await saleRequest('/api/sell/quote', draft);
-                    if (revision !== quoteRevision) return;
-                    currentQuote = { ...quote, draft };
-                    output.value = fiat ? quote.amount : quote.total.toFixed(2);
-                    rateText.textContent = `1 ${quote.from_currency} = ${formatAmount(quote.rate)} RUB`;
-                    saleQuoteNote.textContent = `Комиссия ${formatAmount(quote.commission_percent)}%. Минимальная выплата ${formatAmount(quote.minimum_payout)} RUB.`;
-                    updateSaleReview();
-                } catch (error) {
-                    if (revision !== quoteRevision) return;
-                    rateText.textContent = '—';
-                    saleQuoteNote.textContent = error.message;
-                }
-            }, 250);
-        }
 
         async function saleRequest(path, payload) {
             const headers = { 'X-Telegram-Init-Data': tg.initData || '' };
@@ -1196,58 +950,10 @@
             const response = await fetch(path, options);
             const result = await response.json();
             if (!response.ok) {
-                const message = typeof result.detail === 'string' ? result.detail : 'Проверьте данные продажи.';
+                const message = typeof result.detail === 'string' ? result.detail : 'Проверьте введённые данные.';
                 throw Object.assign(new Error(message), { status: response.status });
             }
             return result;
-        }
-
-        amountInput.addEventListener('input', calculate);
-        receiveInput.addEventListener('input', calculate);
-        saleNetwork.addEventListener('change', calculate);
-        saleAmountMode.addEventListener('change', calculate);
-        salePayment.addEventListener('change', updateSaleReview);
-        payoutInput.addEventListener('input', updateSaleReview);
-
-        submitBtn.addEventListener('click', () => {
-            if (submitBtn.disabled) return;
-            const quote = currentQuote;
-            const method = salePayment.value;
-            const wallet = method === 'card' ? payoutInput.value.trim() : '';
-            const canCreate = saleDepositAvailable();
-            const lines = [
-                `Отправляете ${quote.amount} ${quote.from_currency}. Сеть ${quote.network}.`,
-                `К выплате ${quote.total.toFixed(2)} RUB.`,
-                saleConfig.payment_methods[method],
-                `Курс 1 ${quote.from_currency} = ${formatAmount(quote.rate)} RUB. Комиссия ${formatAmount(quote.commission_percent)}%.`
-            ];
-            if (wallet) lines.push(`Реквизиты для выплаты: ${wallet}`);
-            if (!canCreate) lines.push(depositUnavailable);
-            showDetails('Проверьте условия продажи', lines, 'Создать заявку', canCreate ? () => submitOrder({
-                ...quote.draft, payment_method: method, wallet_address: wallet,
-                quoted_rate: quote.rate, quoted_commission: quote.commission_percent
-            }) : null);
-        });
-
-        async function submitOrder(order) {
-            if (submitting) return;
-            submitting = true;
-            updateSaleReview();
-            submitBtn.textContent = 'Создаём заявку…';
-            try {
-                const result = await saleRequest('/api/sell/orders', order);
-                amountInput.value = '';
-                receiveInput.value = '';
-                payoutInput.value = '';
-                showSaleDeposit(result);
-            } catch (error) {
-                tg.showAlert(error.message);
-                if (error.status === 503) void loadSaleConfig();
-            } finally {
-                submitting = false;
-                submitBtn.textContent = 'Проверить условия';
-                calculate();
-            }
         }
 
         function showSaleDeposit(order) {
@@ -1267,14 +973,33 @@
             showDetails(`Заявка #${order.id}`, lines, 'Я отправил криптовалюту', busy ? null : () => reportSaleSent(order), order);
         }
 
+        function showCheckingSale(order) {
+            showDetails('Заявка #' + order.id, [order.status, 'Проверяем поступление криптовалюты.'],
+                'Отправить TX Hash', () => {
+                    const input = document.createElement('input');
+                    input.placeholder = 'Хеш транзакции без пробелов';
+                    input.setAttribute('aria-label', 'TX Hash');
+                    input.maxLength = 160;
+                    showDetails('TX Hash · заявка #' + order.id, [], 'Отправить', async () => {
+                        try {
+                            await saleRequest('/api/sell/orders/' + order.id + '/hash', {value:input.value.trim()});
+                            showDetails('TX Hash передан на проверку', ['Статус заявки: ' + order.status], null, null, order);
+                        } catch (err) { tg.showAlert(err.message); }
+                    }, order);
+                    document.getElementById('dialog-body').append(input);
+                    const action = document.getElementById('dialog-action');
+                    action.disabled = true;
+                    input.oninput = () => { action.disabled = !/^\S{16,160}$/.test(input.value.trim()); };
+                    input.focus();
+                }, order);
+        }
+
         async function reportSaleSent(order) {
             if (reportingSales.has(order.id)) return;
             reportingSales.add(order.id);
             try {
                 const { status } = await saleRequest(`/api/sell/orders/${order.id}/sent`);
-                if (!dialog.open) showDetails(`Заявка #${order.id}`, [
-                    status, 'Информация об отправке получена. Проверяем поступление криптовалюты.'
-                ]);
+                if (!dialog.open) showCheckingSale({...order, status});
             } catch (error) {
                 tg.showAlert(error.message);
                 if (error.status == null && !dialog.open) {
@@ -1415,6 +1140,7 @@
                     return span;
                 }), date);
                 card.addEventListener('click', () => {
+                    if (order.to_currency === 'RUB' && order.status === 'Проверка поступления') { showCheckingSale(order); return; }
                     if (order.deposit_address) {
                         showSaleDeposit(order);
                         return;
@@ -1689,6 +1415,7 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/buy-wizard.js"></script>
+<script src="/static/exchange-wizard.js"></script>
+<script src="/static/swap-wizard.js"></script>
 </body>
 </html>

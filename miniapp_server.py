@@ -12,13 +12,16 @@ from urllib.parse import parse_qsl
 import requests
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from telegram import Bot
+from telegram.error import TelegramError
 from telegram.ext import Application
 
 from publicaml import ScreeningUnavailable, check_tron_address, format_screening
+from miniapp_swap import StaleScreen, init_sessions, swap_screen
 from wallet_address import valid_currency_address, valid_wallet_address
 
 from bot import (
@@ -33,6 +36,7 @@ from bot import (
     STATUS_EXPIRED,
     STATUS_PENDING,
     STATUS_SELL_CHECKING,
+    status_keyboard_sell,
     _sell_calculate,
     get_conn,
     get_settings,
@@ -112,6 +116,8 @@ class TicketMessage(BaseModel):
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
+    with get_conn() as conn:
+        init_sessions(conn)
 
 
 @app.get("/")
@@ -368,9 +374,18 @@ def create_sale_order(
     }
 
 
+async def notify_sale_admins(text, markup=None):
+    async with Bot(os.environ["BOT_TOKEN"]) as bot:
+        for admin in _all_admin_ids():
+            try:
+                await bot.send_message(admin, text, reply_markup=markup)
+            except TelegramError:
+                continue
+
+
 @app.post("/api/sell/orders/{order_id}/sent")
 def report_sale_sent(
-    order_id: int,
+    order_id: int, tasks: BackgroundTasks,
     telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
 ) -> Dict[str, str]:
     telegram_id = sale_owner(telegram_init_data)
@@ -379,17 +394,64 @@ def report_sale_sent(
 
     with get_conn() as conn:
         row = conn.execute(
-            """SELECT status FROM orders WHERE id = ? AND telegram_id = ?
+            """SELECT status, payment_method, amount, from_currency, total, network, wallet_address FROM orders WHERE id = ? AND telegram_id = ?
                AND order_type = 'sell' AND deposit_address IS NOT NULL AND expires_at IS NOT NULL""",
             (order_id, telegram_id),
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Заявка не найдена.")
-    if row[0] == STATUS_SELL_CHECKING or submit_pending_order(order_id, telegram_id, "sell"):
+    if row[0] == STATUS_SELL_CHECKING:
+        return {"status": STATUS_SELL_CHECKING}
+    if submit_pending_order(order_id, telegram_id, "sell"):
+        tasks.add_task(notify_sale_admins, f"Продажа #{order_id}. Клиент сообщил об отправке {row[2]} {row[3]} "
+                       f"в сети {row[5]}. К выплате {row[4]} RUB. {row[1]}: {row[6]}",
+                       status_keyboard_sell(order_id, is_qr=row[1] == SELL_METHOD_QR))
         return {"status": STATUS_SELL_CHECKING}
     if is_sell_order_expired(order_id):
         raise HTTPException(status_code=409, detail="Срок отправки по заявке истёк.")
     raise HTTPException(status_code=409, detail="Заявка больше не ожидает перевод. Проверьте её статус.")
+
+
+class SwapAction(BaseModel):
+    action: str = Field(..., max_length=32)
+    revision: str = Field(default="", max_length=32)
+    value: str = Field(default="", max_length=128)
+
+
+@app.post("/api/swap/step")
+def miniapp_swap_step(payload: SwapAction, telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
+    owner = sale_owner(telegram_init_data)
+    if dict(parse_qsl(telegram_init_data or "")).get("chat_type", "private") != "private":
+        raise HTTPException(403, "Откройте тестовый Swap из личного чата с ботом.")
+    try:
+        with get_conn() as conn:
+            return swap_screen(conn, owner, payload.action, payload.revision, payload.value)
+    except StaleScreen as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (ValueError, ArithmeticError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class SaleHash(BaseModel):
+    value: str = Field(..., min_length=16, max_length=160)
+
+
+@app.post("/api/sell/orders/{order_id}/hash")
+def submit_sale_hash(order_id: int, payload: SaleHash, tasks: BackgroundTasks,
+                     telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
+    owner = sale_owner(telegram_init_data)
+    if not 0 < order_id < 2**63:
+        raise HTTPException(404, "Заявка не найдена.")
+    if any(c.isspace() for c in payload.value):
+        raise HTTPException(400, "Введите TX Hash без пробелов.")
+    with get_conn() as conn:
+        changed = conn.execute("UPDATE orders SET tx_hash=?, updated_at=? WHERE id=? AND telegram_id=? "
+                               "AND order_type='sell' AND status=?",
+                               (payload.value, datetime.now(timezone.utc).isoformat(), order_id, owner, STATUS_SELL_CHECKING))
+        if not changed.rowcount:
+            raise HTTPException(409, "Заявка не ожидает проверки поступления.")
+    tasks.add_task(notify_sale_admins, f"Продажа #{order_id}. Клиент передал TX Hash: {payload.value}")
+    return {"status": STATUS_SELL_CHECKING}
 
 
 @app.post("/api/aml/check", response_class=PlainTextResponse)
