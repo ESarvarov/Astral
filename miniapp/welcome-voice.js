@@ -1,7 +1,7 @@
 // Astral welcome voice. Browser/Telegram may require a user gesture for playback.
 (() => {
   const KEY = 'astral-welcome-played';
-  const audio = new Audio('https://v3b.fal.media/files/b/0ab5115a/Tg_DDJ4g1XZXHC6VMR_w2_output.mp3');
+  const audio = new Audio('/static/welcome-voice.mp3');
   audio.preload = 'none';
   audio.volume = 0.65;
   let started = false;
