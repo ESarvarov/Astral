@@ -626,7 +626,12 @@
     </div>
 
     <script>
-        const navigationAudio = new Audio('/static/bubble-pop.mp3');
+        const mobileAudio = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+            || (matchMedia('(pointer: coarse)').matches && !matchMedia('(hover: hover)').matches);
+        const navigationAudio = new Audio(mobileAudio
+            ? '/static/bubble-pop-mobile.mp3'
+            : '/static/bubble-pop.mp3');
         navigationAudio.preload = 'auto';
 
         function playNavigationBubble(event) {
