@@ -328,7 +328,13 @@
         .bottom-nav .nav-item:active .nav-icon {
             box-shadow: inset 0 2px 4px rgba(18, 8, 33, .38);
         }
+        .tab-content { touch-action: pan-y pinch-zoom; }
         .tab-enter { animation: tab-enter .2s ease-out; }
+        .tab-swipe { animation: tab-swipe .3s cubic-bezier(.2,.8,.2,1) both; }
+        @keyframes tab-swipe {
+            from { opacity: .35; transform: translateX(var(--swipe-from, 0)); }
+            to { opacity: 1; transform: translateX(0); }
+        }
         @keyframes tab-enter { from { opacity: .7; } to { opacity: 1; } }
         .order-progress {
             display: flex; flex-wrap: wrap; gap: 6px; list-style: none;
@@ -346,7 +352,7 @@
         @keyframes price-flash { from { background: rgba(157, 78, 221, .32); } to { background: transparent; } }
         @media (prefers-reduced-motion: reduce) {
             .nav-indicator { transition: none; }
-            .tab-enter, .price-changed { animation: none; }
+            .tab-enter, .tab-swipe, .price-changed { animation: none; }
         }
         .home-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
         .home-quick-actions button {
@@ -751,14 +757,14 @@
 
         function swipeTabOffset(dx, dy) {
             if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
-            return dx < 0 ? 1 : -1;
+            return dx > 0 ? 1 : -1;
         }
 
         document.addEventListener('touchstart', event => {
             navSwipeStart = null;
             const target = event.target;
             if (event.touches.length !== 1 || !target.closest('.tab-content.active') ||
-                target.closest('a, button, input, textarea, select, label, [role="button"], [contenteditable], [onclick]') ||
+                target.closest('input, textarea, select, [contenteditable]') ||
                 document.querySelector('dialog[open]')) return;
 
             const touch = event.touches[0];
@@ -779,8 +785,11 @@
             const tabs = Array.from(bottomNav.querySelectorAll('[data-nav-tab]'));
             const current = tabs.findIndex(tab => tab.getAttribute('aria-current') === 'page');
             const next = current < 0 ? null : tabs[current + offset];
-            if (next) switchTab(next.dataset.navTab, next);
-        }, {passive: true});
+            if (next) {
+                if (event.cancelable) event.preventDefault();
+                switchTab(next.dataset.navTab, next, offset);
+            }
+        }, {passive: false});
         function positionNavIndicator() {
             const selected = bottomNav.querySelector('[aria-current="page"]');
             if (!selected) return;
@@ -791,9 +800,9 @@
         window.addEventListener('resize', positionNavIndicator);
         requestAnimationFrame(positionNavIndicator);
 
-        function switchTab(tabId, el) {
+        function switchTab(tabId, el, swipe = 0) {
             const wasActive = document.getElementById('tab-' + tabId)?.classList.contains('active');
-            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active', 'tab-enter', 'tab-swipe'));
             document.querySelectorAll('.nav-item').forEach(n => {
                 n.classList.remove('active');
                 n.removeAttribute('aria-current');
@@ -801,7 +810,12 @@
             const targetTab = document.getElementById('tab-' + tabId);
             if (targetTab) {
                 targetTab.classList.add('active');
-                targetTab.classList.toggle('tab-enter', !wasActive);
+                if (swipe) {
+                    targetTab.style.setProperty('--swipe-from', swipe > 0 ? '38px' : '-38px');
+                    targetTab.classList.add('tab-swipe');
+                } else if (!wasActive) {
+                    targetTab.classList.add('tab-enter');
+                }
             }
             if (el) {
                 el.classList.add('active');
