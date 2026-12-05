@@ -43,11 +43,20 @@ function exchangeWizard(mode) {
     const buyNetworkCatalog = {
         BTC: ['Bitcoin'],
         ETH: ['ERC20', 'Arbitrum', 'Optimism', 'Base'],
-        USDT: ['TRC20', 'ERC20', 'BEP20', 'Solana', 'Arbitrum', 'Polygon', 'Avalanche C-Chain', 'TON'],
+        USDT: ['TRC20', 'ERC20', 'BEP20', 'Solana', 'Avalanche C-Chain', 'Arbitrum', 'Polygon', 'TON'],
         TON: ['TON'],
         SOL: ['Solana']
     };
-    function buyNetworkPicker() {
+    const buyNetworkAppearance = {
+        TRC20: ['TRC20', 'trx'],
+        ERC20: ['ERC20', 'eth'],
+        BEP20: ['BSC', 'bnb'],
+        Solana: ['SOL', 'sol'],
+        'Avalanche C-Chain': ['AVAX', 'avax'],
+        Arbitrum: ['ARB', 'arbitrum']
+    };
+
+    function buyNetworkPicker(container) {
         const live = config.networks[draft.currency] || [];
         const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...live])];
         if (!live.includes(draft.network)) draft.network = live[0] || '';
@@ -60,7 +69,17 @@ function exchangeWizard(mode) {
             const pill = document.createElement('button');
             pill.type = 'button';
             pill.className = 'buy-network-pill';
-            pill.textContent = network;
+            const [label, iconName] = buyNetworkAppearance[network] || [network];
+            if (iconName) {
+                const icon = document.createElement('img');
+                icon.className = 'buy-network-icon';
+                icon.alt = '';
+                icon.src = 'https://swap.lc/images/crypto/' + iconName + '.svg?v=20261114';
+                icon.referrerPolicy = 'no-referrer';
+                icon.addEventListener('error', () => icon.remove(), {once: true});
+                pill.append(icon);
+            }
+            pill.append(label);
             pill.setAttribute('aria-pressed', String(draft.network === network));
             pill.onclick = () => {
                 if (!live.includes(network)) {
@@ -81,7 +100,7 @@ function exchangeWizard(mode) {
             };
             group.append(pill);
         }
-        body.append(group);
+        container.append(group);
     }
 
     function currencyPicker(container) {
@@ -169,6 +188,7 @@ function exchangeWizard(mode) {
             });
             row.append(unit, input);
             form.append(row);
+            if (!sell && kind === 'crypto') buyNetworkPicker(form);
         }
         const metrics = document.createElement('div');
         metrics.className = 'estimate-metrics';
@@ -254,10 +274,7 @@ function exchangeWizard(mode) {
             calculator();
             next.textContent = 'Начать обмен';
             if (sell) field('Сеть отправки', 'network', options(config.networks[draft.currency]));
-            else {
-                buyNetworkPicker();
-                field('Способ оплаты', 'payment_method', options(config.methods));
-            }
+            else field('Способ оплаты', 'payment_method', options(config.methods));
         } else if (step === 1) {
             field('Способ выплаты', 'payment_method', Object.entries(config.payment_methods));
         } else if (step === 4) {

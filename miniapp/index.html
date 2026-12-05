@@ -441,8 +441,9 @@
         :is(#buy-body,#sell-body) .estimate-row input { text-align:right; font-size:20px; font-variant-numeric:tabular-nums; background:var(--bg-card); }
         .estimate-metrics { display:grid; grid-template-columns:1fr auto; gap:8px 12px; align-items:baseline; color:var(--text-muted); padding:10px 4px; font-size:13px; }
         .estimate-metrics strong { color:var(--text-main); text-align:right; }
-        .buy-network-pills { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-        .buy-network-pill { border:1px solid rgba(160,143,220,.35); border-radius:999px; background:var(--bg-card); color:var(--text-main); padding:9px 14px; font-size:13px; cursor:pointer; }
+        .buy-network-pills { display:flex; flex-wrap:nowrap; gap:5px; min-width:0; overflow-x:auto; padding:3px 8px; margin-top:-7px; background:var(--bg-input); border:1px solid var(--border-color); border-radius:14px; scrollbar-width:thin; }
+        .buy-network-pill { display:inline-flex; flex:none; align-items:center; gap:4px; white-space:nowrap; border:1px solid var(--border-color); border-radius:999px; background:var(--bg-card); color:var(--text-muted); padding:0 8px; min-height:32px; font-size:12px; font-weight:700; cursor:pointer; }
+        .buy-network-icon { display:block; width:15px; height:15px; border-radius:50%; object-fit:contain; }
         .buy-network-pill[aria-pressed="true"] { background:#7654d8; border-color:#7654d8; color:#fff; }
         .buy-network-pill:focus-visible { outline:2px solid #a98cff; outline-offset:2px; }
         .buy-network-toast { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:9999; background:#29233a; color:#fff; border:1px solid rgba(180,160,255,.4); border-radius:12px; padding:12px 18px; box-shadow:0 8px 30px #0007; font-size:14px; text-align:center; max-width:calc(100vw - 32px); pointer-events:none; }
@@ -1495,7 +1496,7 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=buy-payment-1"></script>
+<script src="/static/exchange-wizard.js?v=buy-network-icons-1"></script>
 <script src="/static/swap-wizard.js"></script>
 <script src="/static/language.js?v=calculator-1"></script>
 </body>
