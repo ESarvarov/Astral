@@ -1283,7 +1283,8 @@
             document.getElementById('chat-input').value = orderId ? `Нужна помощь по заявке #${orderId}. ` : '';
             void checkAdminMessages();
             supportChatInterval = setInterval(checkAdminMessages, 3000);
-            await startSupportTicket(chat);
+            chat.start = startSupportTicket(chat);
+            await chat.start;
         }
 
         function closeSupportChat() {
@@ -1296,14 +1297,14 @@
             try {
                 const response = await fetch('/api/ticket/start', {
                     method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
+                    headers: {'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData || ''},
                     body: JSON.stringify({ 
-                        telegram_id: userId,
                         first_name: user?.first_name || "Гость",
                         username: user?.username || null
                     })
                 });
                 if (!response.ok) throw new Error('Не удалось открыть обращение');
+                chat.createdAt = (await response.json()).created_at;
                 if (chat === supportChat) {
                     addChatMessage('Система', 'Вы подключены к чату. Ожидайте пожалуйста ответа оператора...', 'system');
                 }
@@ -1391,18 +1392,41 @@
             showDetails('Завершаем диалог?', [], 'Да', endSupportChat, null, 'Нет');
         }
 
+        function ticketClosureBody(chat) {
+            return JSON.stringify({init_data: tg.initData || '', created_at: chat.createdAt});
+        }
+
+        window.addEventListener('pagehide', event => {
+            const chat = supportChat;
+            if (event.persisted || !chat?.createdAt) return;
+            const body = new Blob([ticketClosureBody(chat)], {type:'application/json'});
+            if (!navigator.sendBeacon?.('/api/ticket/close', body)) {
+                void fetch('/api/ticket/close', {method:'POST', body, keepalive:true}).catch(() => {});
+            }
+        });
+
         async function endSupportChat() {
+            const chat = supportChat;
+            if (!chat || chat.closing) return;
+            chat.closing = true;
             try {
-                const response = await fetch('/api/ticket/close', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ telegram_id: userId })
-                });
-                if (!response.ok) throw new Error('Ticket close failed');
-                addChatMessage('Система', 'Диалог завершен.', 'system');
-                setTimeout(() => closeSupportChat(), 1500);
-            } catch (e) {
-                addChatMessage('Система', 'Ошибка завершения диалога.', 'system');
+                await chat.start;
+                if (chat !== supportChat) return;
+                if (chat.createdAt) {
+                    const response = await fetch('/api/ticket/close', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: ticketClosureBody(chat),
+                        keepalive: true
+                    });
+                    if (!response.ok) throw new Error('Ticket close failed');
+                }
+                if (chat !== supportChat) return;
+                closeSupportChat();
+            } catch {
+                if (chat === supportChat) addChatMessage('Система', 'Ошибка завершения диалога.', 'system');
+            } finally {
+                chat.closing = false;
             }
         }
 

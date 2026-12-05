@@ -54,7 +54,6 @@ from bot import (
     notify_admins_about_clean_request,
     get_ticket,
     create_ticket,
-    close_ticket,
     _all_admin_ids,
     get_chat_messages,
     save_chat_message,
@@ -567,8 +566,9 @@ def get_avatar(telegram_id: int):
         return {"url": None}
 
 @app.post("/api/ticket/start")
-async def start_ticket(payload: dict):
-    telegram_id = payload.get("telegram_id")
+async def start_ticket(payload: dict, tasks: BackgroundTasks,
+                       telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
+    telegram_id = miniapp_order_owner(telegram_init_data)
     first_name = payload.get("first_name", "Пользователь")
     username = payload.get("username")
     if not telegram_id:
@@ -577,7 +577,7 @@ async def start_ticket(payload: dict):
     # Проверяем, есть ли уже активный тикет
     existing = get_ticket(telegram_id)
     if existing:
-        return {"status": "already_exists", "admin_id": existing[1]}
+        return {"status": "already_exists", "admin_id": existing[1], "created_at": existing[2]}
     
     # Создаем объект пользователя
     class FakeUser:
@@ -600,17 +600,12 @@ async def start_ticket(payload: dict):
     admin_id = list(admins)[0] if admins else 0
     create_ticket(telegram_id, admin_id, first_name, username)
     
-    # Затем уведомляем админов
-    try:
-        ok = await notify_admins_about_clean_request(bot_app, user, source="через Mini App.")
-        if not ok:
-            raise Exception("Не удалось уведомить администраторов")
-    except Exception as e:
-        print(f"Ошибка при уведомлении админов: {e}")
-        # Не выбрасываем ошибку, чтобы клиент не видел сбой, если админ недоступен
-        pass
+    ticket = get_ticket(telegram_id)
+    if ticket is None:
+        raise HTTPException(409, "Обращение уже закрыто.")
+    tasks.add_task(notify_admins_about_clean_request, bot_app, user, source="через Mini App.")
+    return {"status": "created", "admin_id": ticket[1], "created_at": ticket[2]}
 
-    return {"status": "created", "admin_id": admin_id}
 
 @app.get("/api/ticket/status")
 def ticket_status(telegram_id: int):
@@ -671,28 +666,33 @@ def get_ticket_messages(
         "has_more": len(messages) > page_size,
     }
 
+class TicketClosure(BaseModel):
+    init_data: str
+    created_at: str
+
+
 @app.post("/api/ticket/close")
-def close_ticket_api(payload: dict):
-    telegram_id = payload.get("telegram_id")
-    if not telegram_id:
-        raise HTTPException(status_code=400, detail="Не указан telegram_id")
-    ticket = get_ticket(telegram_id)
-    if ticket:
-        admin_id = ticket[1]
-        close_ticket(telegram_id)
-        token = os.getenv("BOT_TOKEN")
-        if token:
-            try:
-                requests.post(
-                    f"https://api.telegram.org/bot{token}/sendMessage",
-                    json={
-                        "chat_id": admin_id,
-                        "text": f"Пользователь {telegram_id} завершил обращение через Mini App."
-                    }
-                )
-            except Exception:
-                pass
+def close_ticket_api(payload: TicketClosure, tasks: BackgroundTasks):
+    telegram_id = miniapp_order_owner(payload.init_data)
+    with get_conn() as conn:
+        closed = conn.execute(
+            "DELETE FROM support_tickets WHERE user_id = ? AND created_at = ? RETURNING admin_id",
+            (telegram_id, payload.created_at),
+        ).fetchone()
+    if closed and closed[0]:
+        tasks.add_task(notify_ticket_closed, closed[0], telegram_id)
     return {"status": "closed"}
+
+
+async def notify_ticket_closed(admin_id: int, telegram_id: int):
+    try:
+        # Bot sends to the admin assigned to this ticket.
+        await Bot(os.environ["BOT_TOKEN"]).send_message(
+            admin_id, f"Пользователь {telegram_id} завершил обращение через Mini App."
+        )
+    except TelegramError:
+        pass
+
 
 if __name__ == "__main__":
     import uvicorn
