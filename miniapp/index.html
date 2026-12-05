@@ -1336,6 +1336,7 @@
             }
             
             msgDiv.style.cssText = `align-self: ${align}; background: ${bgColor}; color: ${textColor}; padding: 10px 14px; border-radius: 12px; max-width: 80%; font-size: 14px;`;
+            if (type !== 'system') msgDiv.dataset.userContent = '';
             msgDiv.innerText = text;
             container.appendChild(msgDiv);
             container.scrollTop = container.scrollHeight;
@@ -1458,6 +1459,6 @@
 
 <script src="/static/exchange-wizard.js?v=asset-picker"></script>
 <script src="/static/swap-wizard.js"></script>
-<script src="/static/language.js"></script>
+<script src="/static/language.js?v=full-2"></script>
 </body>
 </html>
