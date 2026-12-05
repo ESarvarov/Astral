@@ -238,8 +238,8 @@ function exchangeWizard(mode) {
         back.hidden = step === 0 || Boolean(order);
         next.textContent = 'Далее';
         const qr = sell && draft.payment_method === 'qr';
-        const count = qr ? 4 : titles.length - 1;
-        const current = step === 6 && qr ? 4 : step + (step < 2 ? 1 : 0);
+        const count = sell ? (qr ? 4 : titles.length - 1) : 5;
+        const current = sell ? (step === 6 && qr ? 4 : step + (step < 2 ? 1 : 0)) : Math.max(1, step - 1);
         panel.querySelector('.buy-meter span').style.width = current / count * 100 + '%';
         element('step').textContent = 'Шаг ' + current + ' из ' + count;
         element('title').textContent = order ? 'Заявка №' + order.id : titles[step];
@@ -254,9 +254,12 @@ function exchangeWizard(mode) {
             calculator();
             next.textContent = 'Начать обмен';
             if (sell) field('Сеть отправки', 'network', options(config.networks[draft.currency]));
-            else buyNetworkPicker();
+            else {
+                buyNetworkPicker();
+                field('Способ оплаты', 'payment_method', options(config.methods));
+            }
         } else if (step === 1) {
-            field(sell ? 'Способ выплаты' : 'Способ оплаты', 'payment_method', sell ? Object.entries(config.payment_methods) : options(config.methods));
+            field('Способ выплаты', 'payment_method', Object.entries(config.payment_methods));
         } else if (step === 4) {
             if (sell) {
                 field('Номер карты или телефон СБП и банк', 'wallet', null, 'Введите реквизиты выплаты');
@@ -307,7 +310,8 @@ function exchangeWizard(mode) {
             } else {
                 const payload = quotePayload();
                 if (step <= 1 && !payload) throw Error('Введите положительную сумму.');
-                if (step === 1) quote = await saleRequest('/api/' + mode + '/quote', payload);
+                const quoteStep = sell ? 1 : 0;
+                if (step === quoteStep) quote = await saleRequest('/api/' + mode + '/quote', payload);
                 if (step === 3 && sell && quote.total < quote.minimum_payout) throw Error('Сумма выплаты ниже минимума. Вернитесь и измените сумму.');
                 if (step === 4 && sell && draft.wallet.replace(/\D/g, '').length < 10) throw Error('Введите номер карты или телефон СБП и банк.');
                 if (step === 4 && !sell) {
@@ -320,7 +324,7 @@ function exchangeWizard(mode) {
                         wallet_address:draft.payment_method === 'card' ? draft.wallet.trim() : ''
                     } : {...payload, payment_method:draft.payment_method, wallet:draft.wallet, quoted_rate:quote.rate});
                     if (sell) showSaleDeposit(order);
-                } else if (step === 1) step = 3;
+                } else if (step === quoteStep) step = 3;
                 else step += sell && step === 3 && draft.payment_method === 'qr' ? 3 : 1;
             }
             render();
@@ -339,7 +343,10 @@ function exchangeWizard(mode) {
     }
     back.onclick = () => {
         if (busy) return;
-        step = back.dataset.payment ? (sell ? 0 : 1) : sell && step === 6 && draft.payment_method === 'qr' ? 3 : step === 3 ? 1 : Math.max(0, step - 1);
+        if (back.dataset.payment) step = 0;
+        else if (sell && step === 6 && draft.payment_method === 'qr') step = 3;
+        else if (step === 3) step = sell ? 1 : 0;
+        else step = Math.max(0, step - 1);
         delete back.dataset.payment;
         back.textContent = 'Назад';
         render();
