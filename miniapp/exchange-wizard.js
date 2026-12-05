@@ -6,7 +6,7 @@ function exchangeWizard(mode) {
     const back = element('back');
     const next = element('next');
     const note = element('note');
-    const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Что покупаете?', 'Как хотите оплатить?', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
+    const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Выберите криптовалюту', 'Способ оплаты', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
     let config, quote, order, previewTimer, busy = false, step = 0;
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
@@ -37,6 +37,51 @@ function exchangeWizard(mode) {
             }
         });
         body.append(caption, input);
+    }
+
+    // Display compatible routes without claiming that an unconfigured route can process orders.
+    const buyNetworkCatalog = {
+        BTC: ['Bitcoin'],
+        ETH: ['ERC20', 'Arbitrum', 'Optimism', 'Base'],
+        USDT: ['TRC20', 'ERC20', 'BEP20', 'Solana', 'Arbitrum', 'Polygon', 'Avalanche C-Chain', 'TON'],
+        TON: ['TON'],
+        SOL: ['Solana']
+    };
+    function buyNetworkPicker() {
+        const live = config.networks[draft.currency] || [];
+        const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...live])];
+        if (!live.includes(draft.network)) draft.network = live[0] || '';
+        if (catalog.length < 2) return;
+        const group = document.createElement('div');
+        group.className = 'buy-network-pills';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', 'Сеть получения');
+        for (const network of catalog) {
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = 'buy-network-pill';
+            pill.textContent = network;
+            pill.setAttribute('aria-pressed', String(draft.network === network));
+            pill.onclick = () => {
+                if (!live.includes(network)) {
+                    const toast = document.createElement('div');
+                    toast.className = 'buy-network-toast';
+                    toast.setAttribute('role', 'status');
+                    toast.textContent = 'Эта сеть временно недоступна';
+                    document.querySelectorAll('.buy-network-toast').forEach(node => node.remove());
+                    document.body.append(toast);
+                    setTimeout(() => toast.remove(), 2800);
+                    return;
+                }
+                if (draft.network !== network) {
+                    draft.network = network;
+                    draft.wallet = '';
+                    render();
+                }
+            };
+            group.append(pill);
+        }
+        body.append(group);
     }
 
     function currencyPicker(container) {
@@ -208,7 +253,8 @@ function exchangeWizard(mode) {
         if (step === 0) {
             calculator();
             next.textContent = 'Начать обмен';
-            field(sell ? 'Сеть отправки' : 'Сеть получения', 'network', options(config.networks[draft.currency]));
+            if (sell) field('Сеть отправки', 'network', options(config.networks[draft.currency]));
+            else buyNetworkPicker();
         } else if (step === 1) {
             field(sell ? 'Способ выплаты' : 'Способ оплаты', 'payment_method', sell ? Object.entries(config.payment_methods) : options(config.methods));
         } else if (step === 4) {
