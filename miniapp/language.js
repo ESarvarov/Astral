@@ -61,6 +61,8 @@
 Сколько получу|How much I receive
 Рассчитать|Get quote
 Курс недоступен|Rate unavailable
+Обменный курс|Exchange rate
+Получаете|You receive
 Подтвердить расчёт|Confirm quote
 Подтвердить адрес|Confirm address
 Подтвердить реквизиты|Confirm payment details

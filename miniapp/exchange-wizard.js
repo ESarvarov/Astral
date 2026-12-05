@@ -7,7 +7,7 @@ function exchangeWizard(mode) {
     const next = element('next');
     const note = element('note');
     const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Что покупаете?', 'Как хотите оплатить?', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
-    let config, quote, order, busy = false, step = 0;
+    let config, quote, order, previewTimer, busy = false, step = 0;
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
     function field(label, key, choices, placeholder) {
@@ -31,37 +31,32 @@ function exchangeWizard(mode) {
         input.addEventListener(choices ? 'change' : 'input', () => {
             draft[key] = input.value;
             note.textContent = '';
-            if (key === 'currency') {
-                draft.network = ''; draft.wallet = '';
-                render();
-            } else if (key === 'network') draft.wallet = '';
-            else if (key === 'amount_mode') { draft.amount = ''; render(); }
+            if (key === 'network') {
+                draft.wallet = '';
+                body.querySelector('.exchange-estimate')?.dispatchEvent(new Event('input'));
+            }
         });
         body.append(caption, input);
     }
 
-    function currencyPicker() {
+    function currencyPicker(container) {
         const assets = Object.keys(config.networks);
         if (!assets.includes(draft.currency)) draft.currency = assets[0];
         const picker = document.createElement('details');
         picker.className = 'asset-picker';
         const title = document.createElement('summary');
-        title.textContent = 'Криптовалюта · ' + draft.currency;
+        const selected = document.createElement('span');
+        selected.textContent = assetNames[draft.currency] || draft.currency;
+        title.append(assetIcon(draft.currency), selected);
         picker.append(title);
-        const icons = {BTC:'₿', ETH:'♦', USDT:'₮', TON:'◈', SOL:'≋'};
         for (const asset of assets) {
             const choice = document.createElement('button');
             choice.type = 'button';
             choice.className = 'asset-choice';
             choice.setAttribute('aria-pressed', String(asset === draft.currency));
-            const icon = document.createElement('span');
-            icon.className = 'asset-symbol';
-            icon.setAttribute('aria-hidden', 'true');
-            icon.textContent = icons[asset] || asset.slice(0, 1);
-            const logo = document.querySelector('#price-' + asset.toLowerCase())?.closest('.coin-card')?.querySelector('img');
-            if (logo) icon.replaceChildren(logo.cloneNode());
+            const icon = assetIcon(asset);
             const name = document.createElement('strong');
-            name.textContent = asset;
+            name.textContent = assetNames[asset] || asset;
             const rate = document.createElement('span');
             rate.className = 'asset-rate';
             rate.dataset.assetRate = asset;
@@ -77,8 +72,96 @@ function exchangeWizard(mode) {
             };
             picker.append(choice);
         }
-        body.append(picker);
+        container.append(picker);
+    }
+
+    const assetNames = {BTC:'Bitcoin', ETH:'Ethereum', USDT:'Tether', TON:'Toncoin', SOL:'Solana', RUB:'RUB'};
+    function assetIcon(asset) {
+        const icons = {BTC:'₿', ETH:'♦', USDT:'₮', TON:'◈', SOL:'≋', RUB:'₽'};
+        const icon = document.createElement('span');
+        icon.className = 'asset-symbol';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = icons[asset] || asset.slice(0, 1);
+        const logo = document.querySelector('#price-' + asset.toLowerCase())?.closest('.coin-card')?.querySelector('img');
+        if (logo) icon.replaceChildren(logo.cloneNode());
+        return icon;
+    }
+
+    function quotePayload() {
+        const amountText = draft.amount.trim().replace(',', '.');
+        const amount = Number(amountText);
+        if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountText) || !Number.isFinite(amount) || amount <= 0) return null;
+        return {currency:draft.currency, network:draft.network, amount_mode:draft.amount_mode, amount};
+    }
+
+    function calculator() {
+        const form = document.createElement('div');
+        form.className = 'exchange-estimate';
+        const inputs = {};
+        for (const [label, kind] of [['Отдаёте', sell ? 'crypto' : 'fiat'], ['Получаете', sell ? 'fiat' : 'crypto']]) {
+            const row = document.createElement('div');
+            row.className = 'estimate-row';
+            const unit = document.createElement('div');
+            unit.className = 'estimate-unit';
+            const caption = document.createElement('label');
+            caption.className = 'buy-label';
+            caption.textContent = label;
+            caption.htmlFor = mode + '-estimate-' + kind;
+            unit.append(caption);
+            if (kind === 'crypto') currencyPicker(unit);
+            else unit.append(assetIcon('RUB'), 'RUB');
+            const input = document.createElement('input');
+            input.id = caption.htmlFor;
+            input.inputMode = 'decimal';
+            input.autocomplete = 'off';
+            input.placeholder = '0.00';
+            input.value = draft.amount_mode === kind ? draft.amount : '';
+            inputs[kind] = input;
+            input.addEventListener('input', () => {
+                draft.amount_mode = kind;
+                draft.amount = input.value;
+                note.textContent = '';
+            });
+            row.append(unit, input);
+            form.append(row);
+        }
+        const metrics = document.createElement('div');
+        metrics.className = 'estimate-metrics';
+        const rate = document.createElement('strong');
+        const fee = document.createElement('strong');
+        metrics.append('Обменный курс', rate, 'Комиссия', fee);
+        form.append(metrics);
+        body.append(form);
         updateAssetRates();
+
+        let revision = 0;
+        function preview() {
+            clearTimeout(previewTimer);
+            const current = ++revision;
+            const source = draft.amount_mode;
+            const opposite = inputs[source === 'fiat' ? 'crypto' : 'fiat'];
+            opposite.value = '';
+            rate.textContent = '—';
+            fee.textContent = '—';
+            const payload = quotePayload();
+            if (!payload || !payload.network) return;
+            previewTimer = setTimeout(async () => {
+                try {
+                    const estimate = await saleRequest('/api/' + mode + '/quote', payload);
+                    if (current !== revision || !form.isConnected) return;
+                    const fiat = sell ? estimate.total : estimate.fiat;
+                    const crypto = sell ? estimate.amount : estimate.crypto;
+                    opposite.value = String(Number((source === 'fiat' ? crypto : fiat).toPrecision(12)));
+                    rate.textContent = '1 ' + payload.currency + ' ≈ ' + estimate.rate.toLocaleString(document.documentElement.lang, {maximumFractionDigits: 6}) + ' ₽';
+                    if (sell) fee.textContent = estimate.commission_percent + '%';
+                } catch {
+                    if (current === revision && form.isConnected) rate.textContent = 'Курс недоступен';
+                }
+            }, 300);
+        }
+        form.addEventListener('input', preview);
+        // Wait until render has initialized the network selector.
+        queueMicrotask(() => { if (form.isConnected) preview(); });
     }
 
     function updateAssetRates() {
@@ -110,8 +193,8 @@ function exchangeWizard(mode) {
         back.hidden = step === 0 || Boolean(order);
         next.textContent = 'Далее';
         const qr = sell && draft.payment_method === 'qr';
-        const count = qr ? 5 : titles.length;
-        const current = qr && step === 6 ? 5 : step + 1;
+        const count = qr ? 4 : titles.length - 1;
+        const current = step === 6 && qr ? 4 : step + (step < 2 ? 1 : 0);
         panel.querySelector('.buy-meter span').style.width = current / count * 100 + '%';
         element('step').textContent = 'Шаг ' + current + ' из ' + count;
         element('title').textContent = order ? 'Заявка №' + order.id : titles[step];
@@ -123,14 +206,11 @@ function exchangeWizard(mode) {
         }
         const options = values => values.map(v => [v, v]);
         if (step === 0) {
-            currencyPicker();
+            calculator();
+            next.textContent = 'Начать обмен';
             field(sell ? 'Сеть отправки' : 'Сеть получения', 'network', options(config.networks[draft.currency]));
         } else if (step === 1) {
             field(sell ? 'Способ выплаты' : 'Способ оплаты', 'payment_method', sell ? Object.entries(config.payment_methods) : options(config.methods));
-        } else if (step === 2) {
-            field('Как указать сумму', 'amount_mode', [['fiat', sell ? 'Сколько получу в рублях' : 'Сколько заплачу'], ['crypto', sell ? 'Сколько отдам' : 'Сколько получу']]);
-            field(draft.amount_mode === 'fiat' ? 'Сумма в RUB' : 'Количество ' + draft.currency, 'amount', null, '0');
-            next.textContent = 'Рассчитать';
         } else if (step === 4) {
             if (sell) {
                 field('Номер карты или телефон СБП и банк', 'wallet', null, 'Введите реквизиты выплаты');
@@ -179,13 +259,9 @@ function exchangeWizard(mode) {
                 const tab = document.querySelector('[data-nav-tab="orders"]');
                 switchTab('orders', tab);
             } else {
-                const amountText = draft.amount.trim().replace(',', '.');
-                const payload = {currency:draft.currency, network:draft.network, amount_mode:draft.amount_mode, amount:Number(amountText)};
-                if (step === 2) {
-                    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountText) || !Number.isFinite(payload.amount) || payload.amount <= 0)
-                        throw Error('Введите положительную сумму.');
-                    quote = await saleRequest('/api/' + mode + '/quote', payload);
-                }
+                const payload = quotePayload();
+                if (step <= 1 && !payload) throw Error('Введите положительную сумму.');
+                if (step === 1) quote = await saleRequest('/api/' + mode + '/quote', payload);
                 if (step === 3 && sell && quote.total < quote.minimum_payout) throw Error('Сумма выплаты ниже минимума. Вернитесь и измените сумму.');
                 if (step === 4 && sell && draft.wallet.replace(/\D/g, '').length < 10) throw Error('Введите номер карты или телефон СБП и банк.');
                 if (step === 4 && !sell) {
@@ -198,11 +274,12 @@ function exchangeWizard(mode) {
                         wallet_address:draft.payment_method === 'card' ? draft.wallet.trim() : ''
                     } : {...payload, payment_method:draft.payment_method, wallet:draft.wallet, quoted_rate:quote.rate});
                     if (sell) showSaleDeposit(order);
-                } else step += sell && step === 3 && draft.payment_method === 'qr' ? 3 : 1;
+                } else if (step === 1) step = 3;
+                else step += sell && step === 3 && draft.payment_method === 'qr' ? 3 : 1;
             }
             render();
         } catch (error) {
-            if (error.status === 409) { step = 2; render(); }
+            if (error.status === 409) { step = 0; render(); }
             note.textContent = error.message && error.message !== 'Failed to fetch' ? error.message : 'Не удалось получить данные. Попробуйте ещё раз.';
             if (!config) next.textContent = 'Повторить';
             if (step === 6 && error.status === 503) {
@@ -216,7 +293,7 @@ function exchangeWizard(mode) {
     }
     back.onclick = () => {
         if (busy) return;
-        step = back.dataset.payment ? (sell ? 0 : 1) : sell && step === 6 && draft.payment_method === 'qr' ? 3 : Math.max(0, step - 1);
+        step = back.dataset.payment ? (sell ? 0 : 1) : sell && step === 6 && draft.payment_method === 'qr' ? 3 : step === 3 ? 1 : Math.max(0, step - 1);
         delete back.dataset.payment;
         back.textContent = 'Назад';
         render();

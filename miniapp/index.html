@@ -432,6 +432,15 @@
         .asset-rate { color:var(--text-muted); font-size:12px; }
         #language-toggle { position:absolute; top:-3px; left:calc(50% + min(22vw, 110px) - 2px); transform:translateX(-50%); margin:0; min-width:44px; min-height:36px; border-radius:12px; }
         #tab-home:not(.active) #language-toggle { display:none; }
+        .exchange-estimate { display:grid; gap:9px; }
+        .estimate-row { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); align-items:center; gap:10px; padding:10px; background:var(--bg-input); border:1px solid var(--border-color); border-radius:17px; }
+        .estimate-row:focus-within { border-color:var(--accent-primary); }
+        .estimate-unit { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+        .estimate-unit > label { flex-basis:100%; }
+        .estimate-unit summary { display:flex; align-items:center; gap:6px; font-size:14px; padding:6px 21px 6px 6px; }
+        :is(#buy-body,#sell-body) .estimate-row input { text-align:right; font-size:20px; font-variant-numeric:tabular-nums; background:var(--bg-card); }
+        .estimate-metrics { display:grid; grid-template-columns:1fr auto; gap:8px 12px; align-items:baseline; color:var(--text-muted); padding:10px 4px; font-size:13px; }
+        .estimate-metrics strong { color:var(--text-main); text-align:right; }
     </style>
 </head>
 <body>
@@ -1481,8 +1490,8 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=asset-picker"></script>
+<script src="/static/exchange-wizard.js?v=calculator-1"></script>
 <script src="/static/swap-wizard.js"></script>
-<script src="/static/language.js?v=full-2"></script>
+<script src="/static/language.js?v=calculator-1"></script>
 </body>
 </html>
