@@ -430,9 +430,11 @@
         .asset-choice[aria-pressed="true"] { background:#9d4edd24; }
         .asset-symbol { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#9d4edd24; color:var(--accent-hover); }
         .asset-rate { color:var(--text-muted); font-size:12px; }
+        #language-toggle { position:fixed; z-index:101; top:calc(var(--app-top, 18px) + 32px); right:16px; margin:0; min-width:44px; min-height:36px; border-radius:12px; }
     </style>
 </head>
 <body>
+    <button id="language-toggle" type="button" class="detail-dismiss" aria-label="Switch language">EN</button>
     <div class="astral-sky" aria-hidden="true"></div>
 
     <!-- Вкладка 1: Обмен -->
@@ -1455,5 +1457,6 @@
 
 <script src="/static/exchange-wizard.js?v=asset-picker"></script>
 <script src="/static/swap-wizard.js"></script>
+<script src="/static/language.js"></script>
 </body>
 </html>
