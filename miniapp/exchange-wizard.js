@@ -337,7 +337,10 @@ function exchangeWizard(mode) {
                     if (current !== revision || !form.isConnected) return;
                     const fiat = sell ? estimate.total : estimate.fiat;
                     const crypto = sell ? estimate.amount : estimate.crypto;
-                    opposite.value = String(Number((source === 'fiat' ? crypto : fiat).toPrecision(12)));
+                    const calculated = source === 'fiat' ? crypto : fiat;
+                    opposite.value = sell && source === 'crypto'
+                        ? calculated.toFixed(2)
+                        : String(Number(calculated.toPrecision(12)));
                     rate.textContent = '1 ' + payload.currency + ' ≈ ' + estimate.rate.toLocaleString(document.documentElement.lang, {maximumFractionDigits: 6}) + ' ₽';
                     if (sell) fee.textContent = estimate.commission_percent + '%';
                 } catch {
@@ -404,7 +407,7 @@ function exchangeWizard(mode) {
         } else {
             const format = (n, digits) => n.toLocaleString('ru-RU', {maximumSignificantDigits: digits});
             const rows = step === 5 ? [] : sell ? [
-                ['Продаю', format(quote.amount, 12) + ' ' + draft.currency], ['Получаю', format(quote.total, 12) + ' ₽'],
+                ['Продаю', format(quote.amount, 12) + ' ' + draft.currency], ['Получаю', quote.total.toLocaleString(document.documentElement.lang, {minimumFractionDigits:2, maximumFractionDigits:2}) + ' ₽'],
                 ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Комиссия', quote.commission_percent + '%'],
                 ['Минимальная выплата', format(quote.minimum_payout, 12) + ' ₽'], ['Способ выплаты', config.payment_methods[draft.payment_method]]
             ] : [
