@@ -174,7 +174,10 @@ function exchangeWizard(mode) {
         const form = document.createElement('div');
         form.className = 'exchange-estimate';
         const inputs = {};
-        for (const [label, kind] of [['Отдаёте', sell ? 'crypto' : 'fiat'], ['Получаете', sell ? 'fiat' : 'crypto']]) {
+        const rows = sell
+            ? [['Отдаёте', 'crypto'], ['Получаете', 'fiat']]
+            : [['Получаете', 'crypto'], ['Отдаёте', 'fiat']];
+        for (const [label, kind] of rows) {
             const row = document.createElement('div');
             row.className = 'estimate-row';
             const unit = document.createElement('div');
