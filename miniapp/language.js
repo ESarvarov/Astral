@@ -66,6 +66,8 @@
 Обменный курс|Exchange rate
 Получаете|You receive
 Покупаю|I buy
+Продаю|I sell
+Получаю|I receive
 Подтвердить расчёт|Confirm quote
 Подтвердить адрес|Confirm address
 Подтвердить реквизиты|Confirm payment details

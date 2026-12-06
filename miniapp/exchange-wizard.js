@@ -50,7 +50,7 @@ function exchangeWizard(mode) {
     const back = element('back');
     const next = element('next');
     const note = element('note');
-    const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Выберите криптовалюту', 'Способ оплаты', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
+    const titles = sell ? ['Выберите криптовалюту', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Выберите криптовалюту', 'Способ оплаты', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
     let config, quote, order, previewTimer, busy = false, step = 0;
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
@@ -144,16 +144,18 @@ function exchangeWizard(mode) {
         arbitrum: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#213147"/><path fill="#FFFFFF" fill-rule="evenodd" d="M16 7.2 24.2 22.8H7.8L16 7.2zm0 3.4L11.4 19.6h9.2L16 10.6z"/></svg>'
     };
 
-    function buyNetworkPicker(container) {
+    function networkPicker(container) {
         const configured = config.networks[draft.currency] || [];
-        const live = configured.filter(network => !config.unavailable_networks?.includes(network));
+        const live = configured.filter(network => sell
+            ? config.saleNetworks[draft.currency].some(item => item.name === network && item.deposit_available)
+            : !config.unavailable_networks?.includes(network));
         const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...configured])];
         if (!live.includes(draft.network)) draft.network = live[0] || '';
         if (catalog.length < 2) return;
         const group = document.createElement('div');
         group.className = 'buy-network-pills';
         group.setAttribute('role', 'group');
-        group.setAttribute('aria-label', 'Сеть получения');
+        group.setAttribute('aria-label', sell ? 'Сеть отправки' : 'Сеть получения');
         for (const network of catalog) {
             const pill = document.createElement('button');
             pill.type = 'button';
@@ -263,7 +265,7 @@ function exchangeWizard(mode) {
         form.className = 'exchange-estimate';
         const inputs = {};
         const rows = sell
-            ? [['Отдаёте', 'crypto'], ['Получаете', 'fiat']]
+            ? [['Продаю', 'crypto'], ['Получаю', 'fiat']]
             : [['Покупаю', 'crypto'], ['Способ оплаты', 'fiat']];
         for (const [label, kind] of rows) {
             const row = document.createElement('div');
@@ -277,11 +279,20 @@ function exchangeWizard(mode) {
             const purchasePayment = !sell && kind === 'fiat';
             if (!purchasePayment) unit.append(caption);
             if (kind === 'crypto') currencyPicker(unit);
-            else if (sell) unit.append(assetIcon('RUB'), 'RUB');
             else {
                 const payment = document.createElement('div');
                 payment.className = 'estimate-payment';
-                field(label, 'payment_method', config.methods.map(method => [method, method]), '', payment);
+                if (sell) {
+                    const pickerLabel = document.createElement('span');
+                    field('Способ выплаты', 'payment_method', Object.entries(config.payment_methods), '', payment);
+                    const caption = payment.firstElementChild;
+                    pickerLabel.id = caption.id;
+                    pickerLabel.className = 'sr-only';
+                    pickerLabel.textContent = caption.textContent;
+                    caption.replaceWith(pickerLabel);
+                } else {
+                    field(label, 'payment_method', config.methods.map(method => [method, method]), '', payment);
+                }
                 unit.append(payment);
             }
             const input = document.createElement('input');
@@ -289,7 +300,7 @@ function exchangeWizard(mode) {
             input.inputMode = 'decimal';
             input.autocomplete = 'off';
             input.placeholder = '0.00';
-            if (purchasePayment) input.setAttribute('aria-label', 'Сумма в RUB');
+            if (kind === 'fiat') input.setAttribute('aria-label', 'Сумма в RUB');
             input.value = draft.amount_mode === kind ? draft.amount : '';
             inputs[kind] = input;
             input.addEventListener('input', () => {
@@ -299,7 +310,7 @@ function exchangeWizard(mode) {
             });
             row.append(unit, input);
             form.append(row);
-            if (!sell && kind === 'crypto') buyNetworkPicker(form);
+            if (kind === 'crypto') networkPicker(form);
         }
         const metrics = document.createElement('div');
         metrics.className = 'estimate-metrics';
@@ -369,8 +380,8 @@ function exchangeWizard(mode) {
         back.hidden = step === 0 || Boolean(order);
         next.textContent = 'Далее';
         const qr = sell && draft.payment_method === 'qr';
-        const count = sell ? (qr ? 4 : titles.length - 1) : 5;
-        const current = sell ? (step === 6 && qr ? 4 : step + (step < 2 ? 1 : 0)) : Math.max(1, step - 1);
+        const count = qr ? 3 : 5;
+        const current = qr && step === 6 ? 3 : Math.max(1, step - 1);
         panel.querySelector('.buy-meter span').style.width = current / count * 100 + '%';
         element('step').textContent = 'Шаг ' + current + ' из ' + count;
         element('title').textContent = order ? 'Заявка №' + order.id : titles[step];
@@ -380,13 +391,9 @@ function exchangeWizard(mode) {
             next.textContent = 'К заявкам';
             return;
         }
-        const options = values => values.map(v => [v, v]);
         if (step === 0) {
             calculator();
             next.textContent = 'Начать обмен';
-            if (sell) field('Сеть отправки', 'network', options(config.networks[draft.currency]));
-        } else if (step === 1) {
-            field('Способ выплаты', 'payment_method', Object.entries(config.payment_methods));
         } else if (step === 4) {
             if (sell) {
                 field('Номер карты или телефон СБП и банк', 'wallet', null, 'Введите реквизиты выплаты');
@@ -398,7 +405,7 @@ function exchangeWizard(mode) {
         } else {
             const format = (n, digits) => n.toLocaleString('ru-RU', {maximumSignificantDigits: digits});
             const rows = step === 5 ? [] : sell ? [
-                ['Отдаёте', format(quote.amount, 12) + ' ' + draft.currency], ['К выплате', format(quote.total, 12) + ' ₽'],
+                ['Продаю', format(quote.amount, 12) + ' ' + draft.currency], ['Получаю', format(quote.total, 12) + ' ₽'],
                 ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Комиссия', quote.commission_percent + '%'],
                 ['Минимальная выплата', format(quote.minimum_payout, 12) + ' ₽'], ['Способ выплаты', config.payment_methods[draft.payment_method]]
             ] : [
@@ -424,6 +431,7 @@ function exchangeWizard(mode) {
                 if (!response.ok) throw Error();
                 const configData = await response.json();
                 const data = sell && configData.sale ? {...configData.sale,
+                    saleNetworks:configData.sale.networks,
                     networks:Object.fromEntries(Object.entries(configData.sale.networks).map(([asset, nets]) => [asset, nets.map(net => net.name)])),
                     methods:Object.keys(configData.sale.payment_methods)
                 } : configData.buy;
@@ -437,8 +445,8 @@ function exchangeWizard(mode) {
             } else {
                 const payload = quotePayload();
                 if (step <= 1 && !payload) throw Error('Введите положительную сумму.');
-                const quoteStep = sell ? 1 : 0;
-                if (!sell && step === 0 && !draft.network) throw Error('Эта сеть временно недоступна');
+                const quoteStep = 0;
+                if (step === 0 && !draft.network) throw Error('Эта сеть временно недоступна');
                 if (step === quoteStep) quote = await saleRequest('/api/' + mode + '/quote', payload);
                 if (step === 3 && sell && quote.total < quote.minimum_payout) throw Error('Сумма выплаты ниже минимума. Вернитесь и измените сумму.');
                 if (step === 4 && sell && draft.wallet.replace(/\D/g, '').length < 10) throw Error('Введите номер карты или телефон СБП и банк.');
@@ -473,7 +481,7 @@ function exchangeWizard(mode) {
         if (busy) return;
         if (back.dataset.payment) step = 0;
         else if (sell && step === 6 && draft.payment_method === 'qr') step = 3;
-        else if (step === 3) step = sell ? 1 : 0;
+        else if (step === 3) step = 0;
         else step = Math.max(0, step - 1);
         delete back.dataset.payment;
         back.textContent = 'Назад';
