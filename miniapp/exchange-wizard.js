@@ -11,6 +11,27 @@ document.addEventListener('keydown', event => {
     }
 });
 
+const paymentIcons = {
+    'СБП': ['sbp', '⇄'],
+    'Карта РФ': ['card', ''],
+    'Карта Мир': ['mir', '']
+};
+
+function renderPaymentChoice(element, name) {
+    const label = document.createElement('span');
+    label.textContent = name;
+    const mark = paymentIcons[name];
+    if (!mark) {
+        element.replaceChildren(label);
+        return;
+    }
+    const icon = document.createElement('span');
+    icon.className = 'asset-symbol payment-icon payment-icon--' + mark[0];
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = mark[1];
+    element.replaceChildren(icon, label);
+}
+
 function exchangeWizard(mode) {
     const sell = mode === 'sell';
     const element = key => document.getElementById(mode + '-' + key);
@@ -33,6 +54,8 @@ function exchangeWizard(mode) {
             const picker = document.createElement('details');
             picker.id = id;
             picker.className = 'asset-picker field-picker';
+            const showPaymentIcons = !sell && key === 'payment_method';
+            if (showPaymentIcons) picker.classList.add('payment-picker');
             const trigger = document.createElement('summary');
             trigger.setAttribute('aria-describedby', caption.id);
             picker.append(trigger);
@@ -41,7 +64,8 @@ function exchangeWizard(mode) {
             function select(index) {
                 const [value, name] = choices[index];
                 draft[key] = value;
-                trigger.textContent = name;
+                if (showPaymentIcons) renderPaymentChoice(trigger, name);
+                else trigger.textContent = name;
                 buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
             }
             for (const [, name] of choices) {
@@ -49,7 +73,8 @@ function exchangeWizard(mode) {
                 const index = buttons.length;
                 button.type = 'button';
                 button.className = 'asset-choice';
-                button.textContent = name;
+                if (showPaymentIcons) renderPaymentChoice(button, name);
+                else button.textContent = name;
                 button.onclick = () => {
                     if (busy) return;
                     if (key === 'network' && draft[key] !== choices[index][0]) draft.wallet = '';
