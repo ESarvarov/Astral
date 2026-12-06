@@ -176,7 +176,7 @@ function exchangeWizard(mode) {
         const inputs = {};
         const rows = sell
             ? [['Отдаёте', 'crypto'], ['Получаете', 'fiat']]
-            : [['Получаете', 'crypto'], ['Отдаёте', 'fiat']];
+            : [['Покупаю', 'crypto'], ['Способ оплаты', 'fiat']];
         for (const [label, kind] of rows) {
             const row = document.createElement('div');
             row.className = 'estimate-row';
@@ -186,13 +186,14 @@ function exchangeWizard(mode) {
             caption.className = 'buy-label';
             caption.textContent = label;
             caption.htmlFor = mode + '-estimate-' + kind;
-            unit.append(caption);
+            const purchasePayment = !sell && kind === 'fiat';
+            if (!purchasePayment) unit.append(caption);
             if (kind === 'crypto') currencyPicker(unit);
             else if (sell) unit.append(assetIcon('RUB'), 'RUB');
             else {
                 const payment = document.createElement('div');
                 payment.className = 'estimate-payment';
-                field('Способ оплаты', 'payment_method', config.methods.map(method => [method, method]), '', payment);
+                field(label, 'payment_method', config.methods.map(method => [method, method]), '', payment);
                 unit.append(payment);
             }
             const input = document.createElement('input');
@@ -200,7 +201,7 @@ function exchangeWizard(mode) {
             input.inputMode = 'decimal';
             input.autocomplete = 'off';
             input.placeholder = '0.00';
-            if (!sell && kind === 'fiat') caption.append(' · ₽');
+            if (purchasePayment) input.setAttribute('aria-label', 'Сумма в RUB');
             input.value = draft.amount_mode === kind ? draft.amount : '';
             inputs[kind] = input;
             input.addEventListener('input', () => {

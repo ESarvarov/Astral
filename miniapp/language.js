@@ -65,6 +65,7 @@
 Курс недоступен|Rate unavailable
 Обменный курс|Exchange rate
 Получаете|You receive
+Покупаю|I buy
 Подтвердить расчёт|Confirm quote
 Подтвердить адрес|Confirm address
 Подтвердить реквизиты|Confirm payment details

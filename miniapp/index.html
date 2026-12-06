@@ -525,7 +525,7 @@
     <div id="tab-exchange" class="tab-content">
         <header>
             <button type="button" class="detail-dismiss" onclick="goHome()">← На главную</button>
-            <h1>Обмен</h1>
+            <h1 id="exchange-title">Продать</h1>
         </header>
         <div class="card" id="exchange-calculator">
             <div class="exchange-modes" role="group" aria-label="Режим обмена">
@@ -868,6 +868,7 @@
         document.querySelectorAll('[data-mode]').forEach(button => {
             button.addEventListener('click', () => {
                 const mode = button.dataset.mode;
+                document.getElementById('exchange-title').textContent = {buy:'Купить', sell:'Продать', swap:'Swap'}[mode];
                 for (const item of document.querySelectorAll('[data-mode]')) {
                     const active = item === button;
                     item.setAttribute('aria-pressed', String(active));
@@ -1497,8 +1498,8 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=buy-first-5"></script>
+<script src="/static/exchange-wizard.js?v=buy-labels-1"></script>
 <script src="/static/swap-wizard.js"></script>
-<script src="/static/language.js?v=buy-first-2"></script>
+<script src="/static/language.js?v=buy-labels-1"></script>
 </body>
 </html>
