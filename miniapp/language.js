@@ -56,7 +56,6 @@
 Сеть|Network
 Способ выплаты|Payout method
 Способ оплаты|Payment method
-Способ оплаты (руб.)|Payment method (RUB)
 Как указать сумму|Amount to enter
 Сколько получу в рублях|How much RUB I receive
 Сколько заплачу|How much I pay

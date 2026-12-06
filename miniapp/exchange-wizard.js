@@ -220,7 +220,7 @@ function exchangeWizard(mode) {
         const inputs = {};
         const rows = sell
             ? [['Отдаёте', 'crypto'], ['Получаете', 'fiat']]
-            : [['Покупаю', 'crypto'], ['Способ оплаты (руб.)', 'fiat']];
+            : [['Покупаю', 'crypto'], ['Способ оплаты', 'fiat']];
         for (const [label, kind] of rows) {
             const row = document.createElement('div');
             row.className = 'estimate-row';
@@ -359,7 +359,7 @@ function exchangeWizard(mode) {
                 ['Минимальная выплата', format(quote.minimum_payout, 12) + ' ₽'], ['Способ выплаты', config.payment_methods[draft.payment_method]]
             ] : [
                 ['К оплате', format(quote.fiat, 12) + ' ₽'], ['К получению', format(quote.crypto, 12) + ' ' + draft.currency],
-                ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Способ оплаты (руб.)', draft.payment_method]
+                ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Способ оплаты', draft.payment_method]
             ];
             rows.push(['Сеть', draft.network]);
             if (step >= 5 && (!sell || draft.payment_method === 'card')) rows.push([sell ? 'Реквизиты' : 'Адрес', draft.wallet.trim()]);
