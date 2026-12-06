@@ -146,9 +146,8 @@ function exchangeWizard(mode) {
 
     function networkPicker(container) {
         const configured = config.networks[draft.currency] || [];
-        const live = configured.filter(network => sell
-            ? config.saleNetworks[draft.currency].some(item => item.name === network && item.deposit_available)
-            : !config.unavailable_networks?.includes(network));
+        // Sale quotes use the configured network even before deposit details are available.
+        const live = sell ? configured : configured.filter(network => !config.unavailable_networks?.includes(network));
         const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...configured])];
         if (!live.includes(draft.network)) draft.network = live[0] || '';
         if (catalog.length < 2) return;
@@ -431,7 +430,6 @@ function exchangeWizard(mode) {
                 if (!response.ok) throw Error();
                 const configData = await response.json();
                 const data = sell && configData.sale ? {...configData.sale,
-                    saleNetworks:configData.sale.networks,
                     networks:Object.fromEntries(Object.entries(configData.sale.networks).map(([asset, nets]) => [asset, nets.map(net => net.name)])),
                     methods:Object.keys(configData.sale.payment_methods)
                 } : configData.buy;
