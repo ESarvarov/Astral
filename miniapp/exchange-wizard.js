@@ -1,3 +1,16 @@
+document.addEventListener('click', event => {
+    for (const picker of document.querySelectorAll('.asset-picker[open]')) {
+        if (!picker.contains(event.target)) picker.open = false;
+    }
+});
+document.addEventListener('keydown', event => {
+    const picker = event.target.closest('.asset-picker[open]');
+    if (event.key === 'Escape' && picker) {
+        picker.open = false;
+        picker.querySelector('summary').focus();
+    }
+});
+
 function exchangeWizard(mode) {
     const sell = mode === 'sell';
     const element = key => document.getElementById(mode + '-' + key);
@@ -11,30 +24,60 @@ function exchangeWizard(mode) {
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
     function field(label, key, choices, placeholder, container = body) {
-        const input = document.createElement(choices ? 'select' : 'input');
-        if (sell && key === 'wallet') input.maxLength = 120;
-        const caption = document.createElement('label');
+        const caption = document.createElement(choices ? 'span' : 'label');
         caption.className = 'buy-label';
         caption.textContent = label;
-        input.id = mode + '-' + key;
-        caption.htmlFor = input.id;
+        const id = mode + '-' + key;
         if (choices) {
-            for (const [value, text] of choices) input.add(new Option(text, value));
-            if (!choices.some(([v]) => v === draft[key])) draft[key] = choices[0][0];
-        } else {
-            input.placeholder = placeholder;
-            input.inputMode = key === 'amount' ? 'decimal' : 'text';
-            input.autocomplete = 'off';
-            input.spellcheck = false;
+            caption.id = id + '-label';
+            const picker = document.createElement('details');
+            picker.id = id;
+            picker.className = 'asset-picker field-picker';
+            const trigger = document.createElement('summary');
+            trigger.setAttribute('aria-describedby', caption.id);
+            picker.append(trigger);
+            if (!choices.some(([value]) => value === draft[key])) draft[key] = choices[0][0];
+            const buttons = [];
+            function select(index) {
+                const [value, name] = choices[index];
+                draft[key] = value;
+                trigger.textContent = name;
+                buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+            }
+            for (const [, name] of choices) {
+                const button = document.createElement('button');
+                const index = buttons.length;
+                button.type = 'button';
+                button.className = 'asset-choice';
+                button.textContent = name;
+                button.onclick = () => {
+                    if (busy) return;
+                    if (key === 'network' && draft[key] !== choices[index][0]) draft.wallet = '';
+                    select(index);
+                    picker.open = false;
+                    trigger.focus();
+                    note.textContent = '';
+                    if (key === 'network') body.querySelector('.exchange-estimate')?.dispatchEvent(new Event('input'));
+                };
+                buttons.push(button);
+                picker.append(button);
+            }
+            select(choices.findIndex(([value]) => value === draft[key]));
+            container.append(caption, picker);
+            return;
         }
+
+        const input = document.createElement('input');
+        input.id = id;
+        caption.htmlFor = id;
+        if (sell && key === 'wallet') input.maxLength = 120;
+        input.placeholder = placeholder;
+        input.autocomplete = 'off';
+        input.spellcheck = false;
         input.value = draft[key];
-        input.addEventListener(choices ? 'change' : 'input', () => {
+        input.addEventListener('input', () => {
             draft[key] = input.value;
             note.textContent = '';
-            if (key === 'network') {
-                draft.wallet = '';
-                body.querySelector('.exchange-estimate')?.dispatchEvent(new Event('input'));
-            }
         });
         container.append(caption, input);
     }
@@ -138,6 +181,7 @@ function exchangeWizard(mode) {
             rate.dataset.assetRate = asset;
             choice.append(icon, name, rate);
             choice.onclick = () => {
+                if (busy) return;
                 if (draft.currency !== asset) {
                     draft.currency = asset;
                     draft.network = '';
@@ -176,7 +220,7 @@ function exchangeWizard(mode) {
         const inputs = {};
         const rows = sell
             ? [['Отдаёте', 'crypto'], ['Получаете', 'fiat']]
-            : [['Покупаю', 'crypto'], ['Способ оплаты', 'fiat']];
+            : [['Покупаю', 'crypto'], ['Способ оплаты (руб.)', 'fiat']];
         for (const [label, kind] of rows) {
             const row = document.createElement('div');
             row.className = 'estimate-row';
@@ -315,7 +359,7 @@ function exchangeWizard(mode) {
                 ['Минимальная выплата', format(quote.minimum_payout, 12) + ' ₽'], ['Способ выплаты', config.payment_methods[draft.payment_method]]
             ] : [
                 ['К оплате', format(quote.fiat, 12) + ' ₽'], ['К получению', format(quote.crypto, 12) + ' ' + draft.currency],
-                ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Способ оплаты', draft.payment_method]
+                ['Курс за 1 ' + draft.currency, format(quote.rate, 10) + ' ₽'], ['Способ оплаты (руб.)', draft.payment_method]
             ];
             rows.push(['Сеть', draft.network]);
             if (step >= 5 && (!sell || draft.payment_method === 'card')) rows.push([sell ? 'Реквизиты' : 'Адрес', draft.wallet.trim()]);

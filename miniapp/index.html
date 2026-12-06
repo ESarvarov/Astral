@@ -447,7 +447,7 @@
         .buy-network-pill:focus-visible { outline:2px solid #a98cff; outline-offset:2px; }
         .buy-network-toast { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:9999; background:#29233a; color:#fff; border:1px solid rgba(180,160,255,.4); border-radius:12px; padding:12px 18px; box-shadow:0 8px 30px #0007; font-size:14px; text-align:center; max-width:calc(100vw - 32px); pointer-events:none; }
         .estimate-payment { display:grid; gap:4px; width:100%; min-width:0; }
-        #buy-body .estimate-payment select { padding:8px; font-size:14px; }
+        .field-picker .asset-choice { display:block; font-weight:600; }
     </style>
 </head>
 <body>
@@ -1498,8 +1498,8 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=buy-labels-1"></script>
+<script src="/static/exchange-wizard.js?v=dropdowns-1"></script>
 <script src="/static/swap-wizard.js"></script>
-<script src="/static/language.js?v=buy-labels-1"></script>
+<script src="/static/language.js?v=dropdowns-1"></script>
 </body>
 </html>
