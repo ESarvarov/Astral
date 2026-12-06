@@ -124,13 +124,32 @@ def index() -> FileResponse:
     return FileResponse(MINIAPP_DIR / "index.html")
 
 
+BUY_NETWORK_UNAVAILABLE = "Эта сеть временно недоступна"
+
+
+def disabled_buy_networks() -> set[str]:
+    return {name.strip().casefold() for name in os.getenv("ASTRAL_BUY_DISABLED_NETWORKS", "").split(",")
+            if name.strip()}
+
+
+def validate_buy_network(currency: str, network: str) -> None:
+    if currency not in ALLOWED_BUY_CRYPTO or network not in CRYPTO_NETWORKS[currency]:
+        raise HTTPException(400, "Выберите криптовалюту и сеть получения.")
+    if network.casefold() in disabled_buy_networks():
+        raise HTTPException(503, BUY_NETWORK_UNAVAILABLE)
+
+
 @app.get("/api/config")
 def config() -> Dict[str, Any]:
+    disabled = disabled_buy_networks()
     return {
         "allowed": list(ALLOWED),
         "buy": {
             "networks": {c: CRYPTO_NETWORKS[c] for c in ALLOWED_BUY_CRYPTO},
             "methods": PAYMENT_METHODS,
+            "unavailable_networks": sorted({network for c in ALLOWED_BUY_CRYPTO
+                                            for network in CRYPTO_NETWORKS[c]
+                                            if network.casefold() in disabled}),
         },
         "sale": {
             "networks": {
@@ -271,8 +290,7 @@ class BuyOrderRequest(SaleQuoteRequest):
 
 @app.post("/api/buy/quote")
 def buy_quote(payload: SaleQuoteRequest) -> Dict[str, float]:
-    if payload.currency not in ALLOWED_BUY_CRYPTO or payload.network not in CRYPTO_NETWORKS[payload.currency]:
-        raise HTTPException(400, "Выберите криптовалюту и сеть получения.")
+    validate_buy_network(payload.currency, payload.network)
     try:
         rates = get_effective_exchange_rates()
         rate = rates[payload.currency] / rates["RUB"]
@@ -305,6 +323,7 @@ def create_buy_order(payload: BuyOrderRequest,
     owner = sale_owner(telegram_init_data)
     if payload.payment_method not in PAYMENT_METHODS:
         raise HTTPException(400, "Выберите способ оплаты.")
+    validate_buy_network(payload.currency, payload.network)
     check_buy_address(BuyAddress(wallet=payload.wallet, network=payload.network))
     details = get_buy_payment_details(payload.payment_method)
     if not details:

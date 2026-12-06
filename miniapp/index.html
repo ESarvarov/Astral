@@ -447,6 +447,7 @@
         .buy-network-pill[aria-pressed="true"] { background:#7654d8; border-color:#7654d8; color:#fff; }
         .buy-network-pill:focus-visible { outline:2px solid #a98cff; outline-offset:2px; }
         .buy-network-toast { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:9999; background:#29233a; color:#fff; border:1px solid rgba(180,160,255,.4); border-radius:12px; padding:12px 18px; box-shadow:0 8px 30px #0007; font-size:14px; text-align:center; max-width:calc(100vw - 32px); pointer-events:none; }
+        .buy-network-pill[aria-disabled="true"] { opacity:.64; }
     </style>
 </head>
 <body>
@@ -1496,8 +1497,8 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=buy-network-icons-2"></script>
+<script src="/static/exchange-wizard.js?v=buy-first-2"></script>
 <script src="/static/swap-wizard.js"></script>
-<script src="/static/language.js?v=calculator-1"></script>
+<script src="/static/language.js?v=buy-first-2"></script>
 </body>
 </html>

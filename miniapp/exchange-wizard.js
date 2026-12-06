@@ -67,10 +67,11 @@ function exchangeWizard(mode) {
     };
 
     function buyNetworkPicker(container) {
-        const live = config.networks[draft.currency] || [];
-        const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...live])];
+        const configured = config.networks[draft.currency] || [];
+        const live = configured.filter(network => !config.unavailable_networks?.includes(network));
+        const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...configured])];
         if (!live.includes(draft.network)) draft.network = live[0] || '';
-        if (catalog.length < 2) return;
+        if (catalog.length < 2 && live.length) return;
         const group = document.createElement('div');
         group.className = 'buy-network-pills';
         group.setAttribute('role', 'group');
@@ -90,14 +91,16 @@ function exchangeWizard(mode) {
             }
             pill.append(label);
             pill.setAttribute('aria-pressed', String(draft.network === network));
+            if (!live.includes(network)) pill.setAttribute('aria-disabled', 'true');
             pill.onclick = () => {
+                if (busy) return;
                 if (!live.includes(network)) {
                     const toast = document.createElement('div');
                     toast.className = 'buy-network-toast';
                     toast.setAttribute('role', 'status');
                     toast.textContent = 'Эта сеть временно недоступна';
                     document.querySelectorAll('.buy-network-toast').forEach(node => node.remove());
-                    document.body.append(toast);
+                    panel.append(toast);
                     setTimeout(() => toast.remove(), 2800);
                     return;
                 }
@@ -337,6 +340,7 @@ function exchangeWizard(mode) {
                 const payload = quotePayload();
                 if (step <= 1 && !payload) throw Error('Введите положительную сумму.');
                 const quoteStep = sell ? 1 : 0;
+                if (!sell && step === 0 && !draft.network) throw Error('Эта сеть временно недоступна');
                 if (step === quoteStep) quote = await saleRequest('/api/' + mode + '/quote', payload);
                 if (step === 3 && sell && quote.total < quote.minimum_payout) throw Error('Сумма выплаты ниже минимума. Вернитесь и измените сумму.');
                 if (step === 4 && sell && draft.wallet.replace(/\D/g, '').length < 10) throw Error('Введите номер карты или телефон СБП и банк.');

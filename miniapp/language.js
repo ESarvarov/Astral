@@ -39,6 +39,8 @@
 Далее|Continue
 Что продаёте?|What are you selling?
 Что покупаете?|What are you buying?
+Выберите криптовалюту|Choose a cryptocurrency
+Эта сеть временно недоступна|This network is temporarily unavailable
 Как получить рубли?|How would you like to receive RUB?
 Как хотите оплатить?|How would you like to pay?
 Укажите сумму|Enter an amount
