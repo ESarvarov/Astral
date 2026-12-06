@@ -6,7 +6,7 @@ function exchangeWizard(mode) {
     const back = element('back');
     const next = element('next');
     const note = element('note');
-    const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Что покупаете?', 'Как хотите оплатить?', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
+    const titles = sell ? ['Что продаёте?', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Выберите криптовалюту', 'Способ оплаты', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
     let config, quote, order, previewTimer, busy = false, step = 0;
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
@@ -37,6 +37,79 @@ function exchangeWizard(mode) {
             }
         });
         body.append(caption, input);
+    }
+
+    // Display compatible routes without claiming that an unconfigured route can process orders.
+    const buyNetworkCatalog = {
+        BTC: ['Bitcoin'],
+        ETH: ['ERC20', 'Arbitrum', 'Optimism', 'Base'],
+        USDT: ['TRC20', 'ERC20', 'BEP20', 'Solana', 'Avalanche C-Chain', 'Arbitrum', 'Polygon', 'TON'],
+        TON: ['TON'],
+        SOL: ['Solana']
+    };
+    const buyNetworkAppearance = {
+        TRC20: ['TRC20', 'trx'],
+        ERC20: ['ERC20', 'eth'],
+        BEP20: ['BSC', 'bnb'],
+        Solana: ['SOL', 'sol'],
+        'Avalanche C-Chain': ['AVAX', 'avax'],
+        Arbitrum: ['ARB', 'arbitrum']
+    };
+
+    // Network marks used in the approved design reference.
+    const buyNetworkIcons = {
+        trx: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g fill="none"><circle fill="#EF0027" cx="16" cy="16" r="16"/><path d="M21.932 9.913L7.5 7.257l7.595 19.112 10.583-12.894-3.746-3.562zm-.232 1.17l2.208 2.099-6.038 1.093 3.83-3.192zm-5.142 2.973l-6.364-5.278 10.402 1.914-4.038 3.364zm-.453.934l-1.038 8.58L9.472 9.487l6.633 5.502zm.96.455l6.687-1.21-7.67 9.343.983-8.133z" fill="#FFF"/></g></svg>',
+        eth: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g fill="none" fill-rule="evenodd"><circle cx="16" cy="16" r="16" fill="#627EEA"/><g fill="#FFF" fill-rule="nonzero"><path fill-opacity=".602" d="M16.498 4v8.87l7.497 3.35z"/><path d="M16.498 4L9 16.22l7.498-3.35z"/><path fill-opacity=".602" d="M16.498 21.968v6.027L24 17.616z"/><path d="M16.498 27.995v-6.028L9 17.616z"/><path fill-opacity=".2" d="M16.498 20.573l7.497-4.353-7.497-3.348z"/><path fill-opacity=".602" d="M9 16.22l7.498 4.353v-7.701z"/></g></g></svg>',
+        bnb: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g fill="none"><circle cx="16" cy="16" r="16" fill="#F3BA2F"/><path fill="#FFF" d="M12.116 14.404L16 10.52l3.886 3.886 2.26-2.26L16 6l-6.144 6.144 2.26 2.26zM6 16l2.26-2.26L10.52 16l-2.26 2.26L6 16zm6.116 1.596L16 21.48l3.886-3.886 2.26 2.259L16 26l-6.144-6.144-.003-.003 2.263-2.257zM21.48 16l2.26-2.26L26 16l-2.26 2.26L21.48 16zm-3.188-.002h.002V16L16 18.294l-2.291-2.29-.004-.004.004-.003.401-.402.195-.195L16 13.706l2.293 2.293z"/></g></svg>',
+        sol: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g fill="none"><circle fill="#66F9A1" cx="16" cy="16" r="16"/><path d="M9.925 19.687a.59.59 0 01.415-.17h14.366a.29.29 0 01.207.497l-2.838 2.815a.59.59 0 01-.415.171H7.294a.291.291 0 01-.207-.498l2.838-2.815zm0-10.517A.59.59 0 0110.34 9h14.366c.261 0 .392.314.207.498l-2.838 2.815a.59.59 0 01-.415.17H7.294a.291.291 0 01-.207-.497L9.925 9.17zm12.15 5.225a.59.59 0 00-.415-.17H7.294a.291.291 0 00-.207.498l2.838 2.815c.11.109.26.17.415.17h14.366a.291.291 0 00.207-.498l-2.838-2.815z" fill="#FFF"/></g></svg>',
+        avax: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g fill="none" fill-rule="evenodd"><circle fill="#E84142" fill-rule="nonzero" cx="16" cy="16" r="16"/><path d="M11.518 22.75H8.49c-.636 0-.95 0-1.142-.123A.77.77 0 017 22.025c-.012-.226.145-.503.46-1.055l7.472-13.193c.318-.56.48-.84.682-.944a.77.77 0 01.698 0c.203.104.364.384.682.944l1.536 2.686.008.014c.343.6.517.906.593 1.226a2.26 2.26 0 010 1.066c-.076.323-.249.63-.597 1.24l-3.926 6.95-.01.017c-.346.606-.52.913-.764 1.145a2.284 2.284 0 01-.93.54c-.319.089-.675.089-1.387.089zm7.643 0h4.336c.64 0 .962 0 1.154-.126a.768.768 0 00.348-.607c.011-.219-.142-.484-.443-1.005l-.032-.054-2.172-3.722-.025-.042c-.305-.517-.46-.778-.657-.879a.762.762 0 00-.693 0c-.2.104-.36.377-.678.925l-2.165 3.722-.007.013c-.317.548-.476.821-.464 1.046a.777.777 0 00.348.606c.188.123.51.123 1.15.123z" fill="#FFF"/></g></svg>',
+        arbitrum: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#213147"/><path fill="#FFFFFF" fill-rule="evenodd" d="M16 7.2 24.2 22.8H7.8L16 7.2zm0 3.4L11.4 19.6h9.2L16 10.6z"/></svg>'
+    };
+
+    function buyNetworkPicker(container) {
+        const live = config.networks[draft.currency] || [];
+        const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...live])];
+        if (!live.includes(draft.network)) draft.network = live[0] || '';
+        if (catalog.length < 2) return;
+        const group = document.createElement('div');
+        group.className = 'buy-network-pills';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', 'Сеть получения');
+        for (const network of catalog) {
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = 'buy-network-pill';
+            const [label, iconName] = buyNetworkAppearance[network] || [network];
+            if (iconName) {
+                const icon = document.createElement('img');
+                icon.className = 'buy-network-icon';
+                icon.alt = '';
+                icon.src = 'data:image/svg+xml,' + encodeURIComponent(buyNetworkIcons[iconName]);
+                icon.addEventListener('error', () => icon.remove(), {once: true});
+                pill.append(icon);
+            }
+            pill.append(label);
+            pill.setAttribute('aria-pressed', String(draft.network === network));
+            pill.onclick = () => {
+                if (!live.includes(network)) {
+                    const toast = document.createElement('div');
+                    toast.className = 'buy-network-toast';
+                    toast.setAttribute('role', 'status');
+                    toast.textContent = 'Эта сеть временно недоступна';
+                    document.querySelectorAll('.buy-network-toast').forEach(node => node.remove());
+                    document.body.append(toast);
+                    setTimeout(() => toast.remove(), 2800);
+                    return;
+                }
+                if (draft.network !== network) {
+                    draft.network = network;
+                    draft.wallet = '';
+                    render();
+                }
+            };
+            group.append(pill);
+        }
+        container.append(group);
     }
 
     function currencyPicker(container) {
@@ -124,6 +197,7 @@ function exchangeWizard(mode) {
             });
             row.append(unit, input);
             form.append(row);
+            if (!sell && kind === 'crypto') buyNetworkPicker(form);
         }
         const metrics = document.createElement('div');
         metrics.className = 'estimate-metrics';
@@ -193,8 +267,8 @@ function exchangeWizard(mode) {
         back.hidden = step === 0 || Boolean(order);
         next.textContent = 'Далее';
         const qr = sell && draft.payment_method === 'qr';
-        const count = qr ? 4 : titles.length - 1;
-        const current = step === 6 && qr ? 4 : step + (step < 2 ? 1 : 0);
+        const count = sell ? (qr ? 4 : titles.length - 1) : 5;
+        const current = sell ? (step === 6 && qr ? 4 : step + (step < 2 ? 1 : 0)) : Math.max(1, step - 1);
         panel.querySelector('.buy-meter span').style.width = current / count * 100 + '%';
         element('step').textContent = 'Шаг ' + current + ' из ' + count;
         element('title').textContent = order ? 'Заявка №' + order.id : titles[step];
@@ -208,9 +282,10 @@ function exchangeWizard(mode) {
         if (step === 0) {
             calculator();
             next.textContent = 'Начать обмен';
-            field(sell ? 'Сеть отправки' : 'Сеть получения', 'network', options(config.networks[draft.currency]));
+            if (sell) field('Сеть отправки', 'network', options(config.networks[draft.currency]));
+            else field('Способ оплаты', 'payment_method', options(config.methods));
         } else if (step === 1) {
-            field(sell ? 'Способ выплаты' : 'Способ оплаты', 'payment_method', sell ? Object.entries(config.payment_methods) : options(config.methods));
+            field('Способ выплаты', 'payment_method', Object.entries(config.payment_methods));
         } else if (step === 4) {
             if (sell) {
                 field('Номер карты или телефон СБП и банк', 'wallet', null, 'Введите реквизиты выплаты');
@@ -261,7 +336,8 @@ function exchangeWizard(mode) {
             } else {
                 const payload = quotePayload();
                 if (step <= 1 && !payload) throw Error('Введите положительную сумму.');
-                if (step === 1) quote = await saleRequest('/api/' + mode + '/quote', payload);
+                const quoteStep = sell ? 1 : 0;
+                if (step === quoteStep) quote = await saleRequest('/api/' + mode + '/quote', payload);
                 if (step === 3 && sell && quote.total < quote.minimum_payout) throw Error('Сумма выплаты ниже минимума. Вернитесь и измените сумму.');
                 if (step === 4 && sell && draft.wallet.replace(/\D/g, '').length < 10) throw Error('Введите номер карты или телефон СБП и банк.');
                 if (step === 4 && !sell) {
@@ -274,7 +350,7 @@ function exchangeWizard(mode) {
                         wallet_address:draft.payment_method === 'card' ? draft.wallet.trim() : ''
                     } : {...payload, payment_method:draft.payment_method, wallet:draft.wallet, quoted_rate:quote.rate});
                     if (sell) showSaleDeposit(order);
-                } else if (step === 1) step = 3;
+                } else if (step === quoteStep) step = 3;
                 else step += sell && step === 3 && draft.payment_method === 'qr' ? 3 : 1;
             }
             render();
@@ -293,7 +369,10 @@ function exchangeWizard(mode) {
     }
     back.onclick = () => {
         if (busy) return;
-        step = back.dataset.payment ? (sell ? 0 : 1) : sell && step === 6 && draft.payment_method === 'qr' ? 3 : step === 3 ? 1 : Math.max(0, step - 1);
+        if (back.dataset.payment) step = 0;
+        else if (sell && step === 6 && draft.payment_method === 'qr') step = 3;
+        else if (step === 3) step = sell ? 1 : 0;
+        else step = Math.max(0, step - 1);
         delete back.dataset.payment;
         back.textContent = 'Назад';
         render();
