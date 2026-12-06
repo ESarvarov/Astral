@@ -51,6 +51,29 @@ CRYPTO_NETWORKS = {
     "SOL": ["Solana"],
 }
 
+BUY_NETWORK_CATALOG = {
+    "ETH": ("ERC20", "Arbitrum", "Optimism", "Base"),
+    "USDT": ("TRC20", "ERC20", "BEP20", "Solana", "Avalanche C-Chain", "Arbitrum", "Polygon", "TON"),
+}
+BUY_NETWORK_LABELS = {"BEP20": "BSC", "Solana": "SOL", "Avalanche C-Chain": "AVAX", "Arbitrum": "ARB"}
+
+
+def buy_network_options(currency):
+    return tuple(dict.fromkeys((*BUY_NETWORK_CATALOG.get(currency, ()), *CRYPTO_NETWORKS.get(currency, ()))))
+
+
+def buy_network_available(currency, network):
+    disabled = {item.strip().casefold() for item in os.getenv("ASTRAL_BUY_DISABLED_NETWORKS", "").split(",")}
+    return network in CRYPTO_NETWORKS.get(currency, ()) and network.casefold() not in disabled
+
+
+def buy_network_keyboard(currency):
+    buttons = [InlineKeyboardButton(BUY_NETWORK_LABELS.get(net, net), callback_data=f"buy_net:{net}")
+               for net in buy_network_options(currency)]
+    rows = [buttons[i:i + 3] for i in range(0, len(buttons), 3)]
+    return rows + [[InlineKeyboardButton("В меню", callback_data="buy_menu")]]
+
+
 PAYMENT_METHODS = ["СБП", "Карта РФ", "Карта Мир"]
 
 SELL_METHOD_CARD = "Перевод на карту"
@@ -1510,10 +1533,10 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     elif current_state == BUY_PAYMENT:
         crypto = draft.get("currency")
-        networks = CRYPTO_NETWORKS.get(crypto, [])
+        networks = buy_network_options(crypto)
         if len(networks) > 1:
             context.user_data["buy_last_state"] = BUY_NETWORK
-            keyboard = [[InlineKeyboardButton(net, callback_data=f"buy_net:{net}")] for net in networks]
+            keyboard = buy_network_keyboard(crypto)
             await update.message.reply_text(
                 f"Вы выбрали: <b>{crypto}</b>\nВыберите сеть для получения:",
                 parse_mode="HTML",
@@ -1970,20 +1993,21 @@ async def buy_currency_selected(update: Update, context: ContextTypes.DEFAULT_TY
         return await show_menu(update, context)
         
     crypto = query.data.split(":")[1]
-    context.user_data["buy_draft"]["currency"] = crypto
-    context.user_data["buy_draft"]["step"] = "network"
-        
-    networks = CRYPTO_NETWORKS.get(crypto, [])
-    if len(networks) == 1:
-        context.user_data["buy_draft"]["network"] = networks[0]
+    if crypto not in ALLOWED_BUY_CRYPTO:
+        return BUY_CURRENCY
+    draft = context.user_data["buy_draft"]
+    if draft.get("currency") != crypto:
+        draft.pop("network", None)
+        draft.pop("wallet", None)
+    draft["currency"] = crypto
+    draft["step"] = "network"
+    networks = buy_network_options(crypto)
+    if len(networks) == 1 and buy_network_available(crypto, networks[0]):
+        draft["network"] = networks[0]
         context.user_data["buy_last_state"] = BUY_CURRENCY
         return await buy_choose_payment(update, context, query)
-        
-    keyboard = []
-    for net in networks:
-        keyboard.append([InlineKeyboardButton(net, callback_data=f"buy_net:{net}")])
-    keyboard.append([InlineKeyboardButton("В меню", callback_data="buy_menu")])
-    
+    keyboard = buy_network_keyboard(crypto)
+
     await query.edit_message_text(
         f"Вы выбрали: <b>{crypto}</b>\nВыберите сеть для получения. Убедитесь, что она совпадает с сетью вашего кошелька.",
         parse_mode="HTML",
@@ -1994,13 +2018,19 @@ async def buy_currency_selected(update: Update, context: ContextTypes.DEFAULT_TY
 
 async def buy_network_selected(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
-    await query.answer()
-    
     if query.data == "buy_menu":
+        await query.answer()
         return await show_menu(update, context)
-        
-    network = query.data.split(":")[1]
-    context.user_data["buy_draft"]["network"] = network
+
+    network = query.data.split(":", 1)[1]
+    draft = context.user_data.get("buy_draft", {})
+    if not buy_network_available(draft.get("currency"), network):
+        await query.answer("Эта сеть временно недоступна")
+        return BUY_NETWORK
+    await query.answer()
+    if draft.get("network") != network:
+        draft.pop("wallet", None)
+    draft["network"] = network
     context.user_data["buy_last_state"] = BUY_NETWORK
     return await buy_choose_payment(update, context, query)
 
@@ -2267,6 +2297,10 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return await show_menu(update, context)
     if query.data == "buy_final:change_payment":
         return await buy_choose_payment(update, context, query)
+    if not buy_network_available(draft.get("currency"), draft.get("network", "")):
+        await query.edit_message_text("Эта сеть временно недоступна.",
+            reply_markup=InlineKeyboardMarkup(buy_network_keyboard(draft.get("currency"))))
+        return BUY_NETWORK
     if not valid_wallet_address(draft.get("wallet", ""), draft.get("network", "")):
         draft.pop("wallet", None)
         await query.edit_message_text(
@@ -4691,11 +4725,9 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         crypto = draft["currency"]
 
         # 2. Сеть ещё не выбрана
-        if "network" not in draft:
+        if not buy_network_available(crypto, draft.get("network", "")):
             context.user_data["buy_last_state"] = BUY_CURRENCY
-            networks = CRYPTO_NETWORKS.get(crypto, [])
-            keyboard = [[InlineKeyboardButton(net, callback_data=f"buy_net:{net}")] for net in networks]
-            keyboard.append([InlineKeyboardButton("В меню", callback_data="buy_menu")])
+            keyboard = buy_network_keyboard(crypto)
             await query.edit_message_text(
                 f"Вы выбрали: <b>{crypto}</b>\nВыберите сеть для получения:",
                 parse_mode="HTML",
