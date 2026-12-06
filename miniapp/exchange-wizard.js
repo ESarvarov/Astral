@@ -10,7 +10,7 @@ function exchangeWizard(mode) {
     let config, quote, order, previewTimer, busy = false, step = 0;
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
-    function field(label, key, choices, placeholder) {
+    function field(label, key, choices, placeholder, container = body) {
         const input = document.createElement(choices ? 'select' : 'input');
         if (sell && key === 'wallet') input.maxLength = 120;
         const caption = document.createElement('label');
@@ -36,7 +36,7 @@ function exchangeWizard(mode) {
                 body.querySelector('.exchange-estimate')?.dispatchEvent(new Event('input'));
             }
         });
-        body.append(caption, input);
+        container.append(caption, input);
     }
 
     // Display compatible routes without claiming that an unconfigured route can process orders.
@@ -188,12 +188,19 @@ function exchangeWizard(mode) {
             caption.htmlFor = mode + '-estimate-' + kind;
             unit.append(caption);
             if (kind === 'crypto') currencyPicker(unit);
-            else unit.append(assetIcon('RUB'), 'RUB');
+            else if (sell) unit.append(assetIcon('RUB'), 'RUB');
+            else {
+                const payment = document.createElement('div');
+                payment.className = 'estimate-payment';
+                field('Способ оплаты', 'payment_method', config.methods.map(method => [method, method]), '', payment);
+                unit.append(payment);
+            }
             const input = document.createElement('input');
             input.id = caption.htmlFor;
             input.inputMode = 'decimal';
             input.autocomplete = 'off';
             input.placeholder = '0.00';
+            if (!sell && kind === 'fiat') caption.append(' · ₽');
             input.value = draft.amount_mode === kind ? draft.amount : '';
             inputs[kind] = input;
             input.addEventListener('input', () => {
@@ -289,7 +296,6 @@ function exchangeWizard(mode) {
             calculator();
             next.textContent = 'Начать обмен';
             if (sell) field('Сеть отправки', 'network', options(config.networks[draft.currency]));
-            else field('Способ оплаты', 'payment_method', options(config.methods));
         } else if (step === 1) {
             field('Способ выплаты', 'payment_method', Object.entries(config.payment_methods));
         } else if (step === 4) {
