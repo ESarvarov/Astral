@@ -458,14 +458,12 @@
         .payment-icon img { display:block; width:17px; height:17px; object-fit:contain; }
         .payment-icon--mir img { width:21px; }
         .payment-icon--card { background:transparent; }
-        .payment-card-crop { position:relative; display:block; width:24px; aspect-ratio:214/164; overflow:hidden; mix-blend-mode:screen; }
+        .payment-card-crop { position:relative; display:block; width:24px; aspect-ratio:417/264; overflow:hidden; border-radius:1px; }
         .payment-card-crop img {
             /* Align the original card bounds with the clipping frame. */
-            position:absolute; width:151.87%; height:170.73%; left:-26.17%; top:-29.27%;
-            max-width:none; object-fit:fill; filter:grayscale(1) contrast(3) invert(1);
+            position:absolute; width:132.85%; height:209.85%; left:-16.55%; top:-54.92%;
+            max-width:none; object-fit:fill;
         }
-        body.light-theme .payment-card-crop { mix-blend-mode:multiply; }
-        body.light-theme .payment-card-crop img { filter:grayscale(1) contrast(3); }
     </style>
 </head>
 <body>
@@ -1523,7 +1521,7 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=payment-icons-4"></script>
+<script src="/static/exchange-wizard.js?v=payment-icons-5"></script>
 <script src="/static/swap-wizard.js"></script>
 <script src="/static/language.js?v=dropdowns-2"></script>
 </body>

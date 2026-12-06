@@ -29,7 +29,7 @@ function renderPaymentChoice(element, name) {
     icon.className = 'asset-symbol payment-icon payment-icon--' + mark;
     icon.setAttribute('aria-hidden', 'true');
     const logo = document.createElement('img');
-    logo.src = '/static/payment-' + mark + (mark === 'card' ? '.png?v=2' : '.svg');
+    logo.src = '/static/payment-' + mark + (mark === 'card' ? '.png?v=3' : '.svg');
     logo.alt = '';
     if (mark === 'card') {
         const crop = document.createElement('span');
