@@ -232,11 +232,20 @@ function exchangeWizard(mode) {
 
     const assetNames = {BTC:'Bitcoin', ETH:'Ethereum', USDT:'Tether', TON:'Toncoin', SOL:'Solana', RUB:'RUB'};
     function assetIcon(asset) {
-        const icons = {BTC:'₿', ETH:'♦', USDT:'₮', TON:'◈', SOL:'≋', RUB:'₽'};
+        const icons = {BTC:'₿', ETH:'♦', USDT:'₮', RUB:'₽'};
+        const localLogos = {TON:'/static/coin-ton.svg', SOL:'/static/coin-sol.png'};
         const icon = document.createElement('span');
         icon.className = 'asset-symbol';
         icon.setAttribute('aria-hidden', 'true');
         icon.textContent = icons[asset] || asset.slice(0, 1);
+        if (localLogos[asset]) {
+            const logo = document.createElement('img');
+            logo.className = 'coin-icon-img';
+            logo.src = localLogos[asset];
+            logo.alt = '';
+            icon.replaceChildren(logo);
+            return icon;
+        }
         const logo = document.querySelector('#price-' + asset.toLowerCase())?.closest('.coin-card')?.querySelector('img');
         if (logo) icon.replaceChildren(logo.cloneNode());
         return icon;
