@@ -14,7 +14,8 @@ document.addEventListener('keydown', event => {
 const paymentIcons = {
     'СБП': 'sbp',
     'Карта РФ': 'card',
-    'Карта Мир': 'mir'
+    'Карта Мир': 'mir',
+    'Наличные по QR-коду в банкомате': 'qr'
 };
 
 function renderPaymentChoice(element, name) {
@@ -29,11 +30,11 @@ function renderPaymentChoice(element, name) {
     icon.className = 'asset-symbol payment-icon payment-icon--' + mark;
     icon.setAttribute('aria-hidden', 'true');
     const logo = document.createElement('img');
-    logo.src = '/static/payment-' + mark + (mark === 'card' ? '.png?v=3' : '.svg');
+    logo.src = '/static/payment-' + mark + (mark === 'card' ? '.png?v=3' : mark === 'qr' ? '.png' : '.svg');
     logo.alt = '';
-    if (mark === 'card') {
+    if (mark === 'card' || mark === 'qr') {
         const crop = document.createElement('span');
-        crop.className = 'payment-card-crop';
+        crop.className = mark === 'card' ? 'payment-card-crop' : 'payment-qr-crop';
         crop.append(logo);
         icon.append(crop);
     } else {
@@ -64,7 +65,7 @@ function exchangeWizard(mode) {
             const picker = document.createElement('details');
             picker.id = id;
             picker.className = 'asset-picker field-picker';
-            const showPaymentIcons = !sell && key === 'payment_method';
+            const showPaymentIcons = key === 'payment_method';
             if (showPaymentIcons) picker.classList.add('payment-picker');
             const trigger = document.createElement('summary');
             trigger.setAttribute('aria-describedby', caption.id);
