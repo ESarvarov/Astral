@@ -28,10 +28,15 @@ function renderPaymentChoice(element, name) {
     const icon = document.createElement('span');
     icon.className = 'asset-symbol payment-icon payment-icon--' + mark;
     icon.setAttribute('aria-hidden', 'true');
-    if (mark !== 'card') {
-        const logo = document.createElement('img');
-        logo.src = '/static/payment-' + mark + '.svg';
-        logo.alt = '';
+    const logo = document.createElement('img');
+    logo.src = '/static/payment-' + mark + (mark === 'card' ? '.png' : '.svg');
+    logo.alt = '';
+    if (mark === 'card') {
+        const crop = document.createElement('span');
+        crop.className = 'payment-card-crop';
+        crop.append(logo);
+        icon.append(crop);
+    } else {
         icon.append(logo);
     }
     element.replaceChildren(icon, label);

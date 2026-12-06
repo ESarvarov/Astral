@@ -457,10 +457,12 @@
         .payment-icon--sbp, .payment-icon--mir { background:transparent; }
         .payment-icon img { display:block; width:17px; height:17px; object-fit:contain; }
         .payment-icon--mir img { width:21px; }
-        .payment-icon--card { background:#244f91; }
-        .payment-icon--card::before {
-            content:""; width:14px; height:10px; border:1px solid #fff; border-radius:2px;
-            background:linear-gradient(to bottom,#fff 33.33%,#245cdf 33.33% 66.67%,#e84351 66.67%);
+        .payment-icon--card { background:transparent; }
+        .payment-card-crop { position:relative; display:block; width:24px; aspect-ratio:410/245; overflow:hidden; border-radius:1px; }
+        .payment-card-crop img {
+            /* Align the original card bounds with the clipping frame. */
+            position:absolute; width:165.37%; height:184.49%; left:-32.68%; top:-42.45%;
+            max-width:none; object-fit:fill;
         }
     </style>
 </head>
@@ -1519,7 +1521,7 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=payment-icons-2"></script>
+<script src="/static/exchange-wizard.js?v=payment-icons-3"></script>
 <script src="/static/swap-wizard.js"></script>
 <script src="/static/language.js?v=dropdowns-2"></script>
 </body>
