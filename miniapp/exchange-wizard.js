@@ -71,7 +71,7 @@ function exchangeWizard(mode) {
         const live = configured.filter(network => !config.unavailable_networks?.includes(network));
         const catalog = [...new Set([...(buyNetworkCatalog[draft.currency] || []), ...configured])];
         if (!live.includes(draft.network)) draft.network = live[0] || '';
-        if (catalog.length < 2 && live.length) return;
+        if (catalog.length < 2) return;
         const group = document.createElement('div');
         group.className = 'buy-network-pills';
         group.setAttribute('role', 'group');
