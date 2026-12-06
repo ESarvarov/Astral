@@ -448,9 +448,19 @@
         .buy-network-toast { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:9999; background:#29233a; color:#fff; border:1px solid rgba(180,160,255,.4); border-radius:12px; padding:12px 18px; box-shadow:0 8px 30px #0007; font-size:14px; text-align:center; max-width:calc(100vw - 32px); pointer-events:none; }
         .estimate-payment { display:grid; gap:4px; width:100%; min-width:0; }
         .field-picker .asset-choice { display:block; font-weight:600; }
+        .astral-splash { position:fixed; inset:0; z-index:9999; display:grid; place-items:center; background:#0f0c1b; }
+        .astral-splash svg { width:80px; height:80px; animation:splash-glow 1.25s ease-in-out infinite alternate; }
+        @keyframes splash-glow { from { opacity:.65; } to { opacity:1; filter:drop-shadow(0 0 16px #9d4edd); } }
+        @media (prefers-reduced-motion: reduce) { .astral-splash svg { animation:none; } }
     </style>
 </head>
 <body>
+    <script>document.addEventListener("DOMContentLoaded", () => document.getElementById("astral-splash")?.remove());</script>
+    <div id="astral-splash" class="astral-splash" role="status" aria-label="ASTRAL"><svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <path fill="#ffffff" d="M12 108 55 21a10 10 0 0 1 18 0l43 87H97L64 39l-33 69Z"/>
+  <path fill="#ff8b21" d="m47 108 17-36 17 36Z"/>
+</svg></div>
+    <noscript><style>.astral-splash { display:none; }</style></noscript>
     <div class="astral-sky" aria-hidden="true"></div>
 
     <!-- Вкладка 1: Обмен -->
@@ -718,6 +728,7 @@
 
         document.querySelector('.bottom-nav').addEventListener('click', playNavigationBubble);
         const tg = window.Telegram.WebApp;
+        tg.ready?.();
         tg.expand();
         function updateTopInset() {
             const inset = tg.safeAreaInset?.top || 0;
