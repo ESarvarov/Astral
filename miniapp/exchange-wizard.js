@@ -12,9 +12,9 @@ document.addEventListener('keydown', event => {
 });
 
 const paymentIcons = {
-    'СБП': ['sbp', '⇄'],
-    'Карта РФ': ['card', ''],
-    'Карта Мир': ['mir', '']
+    'СБП': 'sbp',
+    'Карта РФ': 'card',
+    'Карта Мир': 'mir'
 };
 
 function renderPaymentChoice(element, name) {
@@ -26,9 +26,14 @@ function renderPaymentChoice(element, name) {
         return;
     }
     const icon = document.createElement('span');
-    icon.className = 'asset-symbol payment-icon payment-icon--' + mark[0];
+    icon.className = 'asset-symbol payment-icon payment-icon--' + mark;
     icon.setAttribute('aria-hidden', 'true');
-    icon.textContent = mark[1];
+    if (mark !== 'card') {
+        const logo = document.createElement('img');
+        logo.src = '/static/payment-' + mark + '.svg';
+        logo.alt = '';
+        icon.append(logo);
+    }
     element.replaceChildren(icon, label);
 }
 

@@ -454,12 +454,13 @@
         @media (prefers-reduced-motion: reduce) { .astral-splash svg { animation:none; } }
         .field-picker.payment-picker .asset-choice { display:grid; grid-template-columns:30px minmax(0,1fr); }
         .payment-picker .payment-icon { flex:none; }
-        .payment-icon--sbp { background:#433287; color:#fff; font-size:17px; font-weight:700; }
-        .payment-icon--card { background:#244f91; color:#fff; }
-        .payment-icon--mir { background:#17634f; color:#fff; }
-        .payment-icon:is(.payment-icon--card,.payment-icon--mir)::before {
-            content:""; width:13px; height:9px; border:1.5px solid currentColor; border-radius:2px;
-            background:linear-gradient(currentColor,currentColor) center 2px / 100% 1.5px no-repeat;
+        .payment-icon--sbp, .payment-icon--mir { background:#fff; }
+        .payment-icon img { display:block; width:17px; height:17px; object-fit:contain; }
+        .payment-icon--mir img { width:21px; }
+        .payment-icon--card { background:#244f91; }
+        .payment-icon--card::before {
+            content:""; width:14px; height:10px; border:1px solid #fff; border-radius:2px;
+            background:linear-gradient(to bottom,#fff 33.33%,#245cdf 33.33% 66.67%,#e84351 66.67%);
         }
     </style>
 </head>
@@ -1518,7 +1519,7 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=payment-icons-1"></script>
+<script src="/static/exchange-wizard.js?v=payment-icons-2"></script>
 <script src="/static/swap-wizard.js"></script>
 <script src="/static/language.js?v=dropdowns-2"></script>
 </body>
