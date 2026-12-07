@@ -197,7 +197,7 @@ function exchangeWizard(mode) {
 
     function currencyPicker(container) {
         const assets = Object.keys(config.networks);
-        if (!assets.includes(draft.currency)) draft.currency = assets[0];
+        if (!draft.currency) draft.currency = assets[0];
         const picker = document.createElement('details');
         picker.className = 'asset-picker';
         const title = document.createElement('summary');
@@ -230,6 +230,11 @@ function exchangeWizard(mode) {
             picker.append(choice);
         }
         container.append(picker);
+        if (!assets.includes(draft.currency)) {
+            const status = document.createElement('p');
+            status.textContent = `Операция с ${draft.currency} сейчас недоступна. Выберите другую валюту.`;
+            container.append(status);
+        }
     }
 
     const assetNames = {BTC:'Bitcoin', ETH:'Ethereum', USDT:'Tether', TON:'Toncoin', SOL:'Solana', RUB:'RUB'};
@@ -491,7 +496,15 @@ function exchangeWizard(mode) {
         render();
     };
     next.onclick = advance;
-    return () => {
+    return currency => {
+        if (currency && !order) {
+            if (draft.currency !== currency) {
+                Object.assign(draft, {currency, network: '', amount: '', wallet: ''});
+                quote = null;
+            }
+            step = 0;
+            if (config && !busy) render();
+        }
         if (!config && !busy) { render(); void advance(); }
     };
 }

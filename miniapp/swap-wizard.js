@@ -67,5 +67,19 @@ const startSwap = (() => {
             panel.removeAttribute('aria-busy');
         }
     }
-    return () => send('open');
+    const selected = document.getElementById('swap-selected-currency');
+    return currency => {
+        if (busy) return;
+        selected.hidden = !currency;
+        if (!currency) return send('open');
+        selected.textContent = `Криптовалюта отправки: ${currency}`;
+        title.textContent = 'Swap';
+        description.textContent = 'Для этой валюты Swap недоступен. Сейчас можно попробовать тестовый Swap.';
+        note.textContent = '';
+        controls.replaceChildren();
+        button('Открыть тестовый Swap', () => {
+            selected.hidden = true;
+            send('open');
+        }, true);
+    };
 })();

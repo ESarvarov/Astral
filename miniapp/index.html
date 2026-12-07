@@ -250,7 +250,9 @@
         .home-action strong, .home-action small { display: block; }
         .home-action small { margin-top: 4px; color: var(--text-muted); line-height: 1.4; }
         .home-action .chevron { color: var(--accent-primary); font-size: 24px; }
-        .home-rates .coin-card { margin: 0; min-height: 62px; }
+        .home-rates .coin-card { margin: 0; min-height: 62px; width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        .home-rates :is(.coin-name, .coin-price) { display: block; }
+        .rate-operations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
         .home-rates .coin-name { color: var(--text-main); }
         .home-rates .asset-name { color: var(--text-muted); font-size: 12px; text-align: right; }
         .home-rates .coin-price {
@@ -517,41 +519,41 @@
 
         <section class="home-section home-rates rate-loading" aria-labelledby="home-rates-title" aria-busy="true">
             <h2 id="home-rates-title">Курсы Astral</h2>
-            <div class="coin-card">
-                <div class="coin-info">
+            <button type="button" class="coin-card" onclick="chooseRateOperation('BTC')">
+                <span class="coin-info">
                     <img src="https://assets.coingecko.com/coins/images/1/large/bitcoin.png" class="coin-icon-img" alt="">
-                    <div><div class="coin-name">BTC</div><div class="coin-price" id="price-btc">— ₽</div></div>
-                </div>
+                    <span><span class="coin-name">BTC</span><span class="coin-price" id="price-btc">— ₽</span></span>
+                </span>
                 <span class="asset-name">Bitcoin</span>
-            </div>
-            <div class="coin-card">
-                <div class="coin-info">
+            </button>
+            <button type="button" class="coin-card" onclick="chooseRateOperation('ETH')">
+                <span class="coin-info">
                     <img src="https://assets.coingecko.com/coins/images/279/large/ethereum.png" class="coin-icon-img" alt="">
-                    <div><div class="coin-name">ETH</div><div class="coin-price" id="price-eth">— ₽</div></div>
-                </div>
+                    <span><span class="coin-name">ETH</span><span class="coin-price" id="price-eth">— ₽</span></span>
+                </span>
                 <span class="asset-name">Ethereum</span>
-            </div>
-            <div class="coin-card">
-                <div class="coin-info">
+            </button>
+            <button type="button" class="coin-card" onclick="chooseRateOperation('LTC')">
+                <span class="coin-info">
                     <span class="coin-icon-img rate-symbol" aria-hidden="true">Ł</span>
-                    <div><div class="coin-name">LTC</div><div class="coin-price" id="price-ltc">— ₽</div></div>
-                </div>
+                    <span><span class="coin-name">LTC</span><span class="coin-price" id="price-ltc">— ₽</span></span>
+                </span>
                 <span class="asset-name">Litecoin</span>
-            </div>
-            <div class="coin-card">
-                <div class="coin-info">
+            </button>
+            <button type="button" class="coin-card" onclick="chooseRateOperation('XMR')">
+                <span class="coin-info">
                     <span class="coin-icon-img rate-symbol" aria-hidden="true">◈</span>
-                    <div><div class="coin-name">XMR</div><div class="coin-price" id="price-xmr">— ₽</div></div>
-                </div>
+                    <span><span class="coin-name">XMR</span><span class="coin-price" id="price-xmr">— ₽</span></span>
+                </span>
                 <span class="asset-name">Monero</span>
-            </div>
-            <div class="coin-card">
-                <div class="coin-info">
+            </button>
+            <button type="button" class="coin-card" onclick="chooseRateOperation('USDT')">
+                <span class="coin-info">
                     <img src="https://assets.coingecko.com/coins/images/325/large/Tether.png" class="coin-icon-img" alt="">
-                    <div><div class="coin-name">USDT</div><div class="coin-price" id="price-usdt">— ₽</div></div>
-                </div>
+                    <span><span class="coin-name">USDT</span><span class="coin-price" id="price-usdt">— ₽</span></span>
+                </span>
                 <span class="asset-name">Tether · TRC20</span>
-            </div>
+            </button>
         </section>
     </div>
 
@@ -589,6 +591,7 @@
                 </div>
             </section>
             <section id="swap-panel" hidden aria-label="Тестовый Swap">
+                <p id="swap-selected-currency" hidden></p>
                 <small class="buy-label">ТЕСТОВЫЙ SWAP · Не отправляйте реальные средства</small>
                 <div class="buy-meter"><span></span></div>
                 <h2 id="swap-title"></h2>
@@ -922,30 +925,48 @@
 
         let currentRates = {};
         const dialog = document.getElementById('astral-dialog');
+        function selectExchangeMode(mode, currency) {
+            document.getElementById('exchange-title').textContent = {buy:'Купить', sell:'Продать', swap:'Swap'}[mode];
+            for (const item of document.querySelectorAll('[data-mode]')) {
+                const active = item.dataset.mode === mode;
+                item.setAttribute('aria-pressed', String(active));
+                document.getElementById(item.dataset.mode + '-panel').hidden = !active;
+            }
+            if (mode === 'buy') startBuy(currency);
+            if (mode === 'sell') startSell(currency);
+            if (mode === 'swap') startSwap(currency);
+        }
+
         document.querySelectorAll('[data-mode]').forEach(button => {
-            button.addEventListener('click', () => {
-                const mode = button.dataset.mode;
-                document.getElementById('exchange-title').textContent = {buy:'Купить', sell:'Продать', swap:'Swap'}[mode];
-                for (const item of document.querySelectorAll('[data-mode]')) {
-                    const active = item === button;
-                    item.setAttribute('aria-pressed', String(active));
-                    document.getElementById(item.dataset.mode + '-panel').hidden = !active;
-                }
-                if (mode === 'buy') startBuy();
-                if (mode === 'sell') startSell();
-                if (mode === 'swap') startSwap();
-            });
+            button.addEventListener('click', () => selectExchangeMode(button.dataset.mode));
         });
 
         function goHome() {
             switchTab('home', document.getElementById('nav-home'));
         }
 
-        function goToExchange(mode = 'sell') {
+        function goToExchange(mode = 'sell', currency) {
             switchTab('exchange', document.getElementById('nav-home'));
-            if (['buy', 'sell', 'swap'].includes(mode)) {
-                document.querySelector(`[data-mode="${mode}"]`).click();
+            if (['buy', 'sell', 'swap'].includes(mode)) selectExchangeMode(mode, currency);
+        }
+
+        function chooseRateOperation(currency) {
+            showDetails(`Вы выбрали ${currency}. Выберите операцию:`, []);
+            const actions = document.createElement('div');
+            actions.className = 'rate-operations';
+            for (const [mode, label] of [['buy', 'Купить'], ['sell', 'Продать'], ['swap', 'Swap']]) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'detail-dismiss';
+                button.textContent = label;
+                button.onclick = () => {
+                    dialog.close();
+                    goToExchange(mode, currency);
+                };
+                actions.append(button);
             }
+            document.getElementById('dialog-body').append(actions);
+            actions.firstElementChild.focus();
         }
 
         function confirmHomeSupport() {
@@ -1555,8 +1576,8 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=qr-payout-icon-1"></script>
-<script src="/static/swap-wizard.js"></script>
+<script src="/static/exchange-wizard.js?v=rate-actions-1"></script>
+<script src="/static/swap-wizard.js?v=rate-actions-1"></script>
 <script src="/static/language.js?v=sale-layout-1"></script>
 </body>
 </html>
