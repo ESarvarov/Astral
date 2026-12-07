@@ -871,9 +871,11 @@
                     heading.style.fontSize = '16px';
                     const list = document.createElement('ul');
                     list.style.cssText = 'list-style: none; padding: 0; margin: 8px 0 16px; line-height: 1.65';
-                    for (const fee of fees[currency]) {
+                    const sortedFees = [...fees[currency]].sort((a, b) => Number(a.percent) - Number(b.percent));
+                    for (const fee of sortedFees) {
                         const row = document.createElement('li');
-                        row.textContent = `${fee.range} — ${fee.percent}%`;
+                        const range = fee.range.replace(/[$₿]/g, '');
+                        row.textContent = `${range} — ${fee.percent}%`;
                         list.append(row);
                     }
                     rates.append(heading, list);
