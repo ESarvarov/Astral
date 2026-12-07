@@ -278,6 +278,7 @@ BUTTON_A_ORDERS = "📋 Все заявки"
 BUTTON_A_CONFIRM = "✅ Статус заявки"
 BUTTON_A_RATES = "⚙️ Множители курсов"
 BUTTON_A_RESERVES = "🏦 Резервы"
+BUTTON_A_CLEAN_FEES = "🧹 Комиссия чистки"
 BUTTON_A_BLOCK = "🚫 Заблокировать"
 BUTTON_A_UNBLOCK = "🔓 Разблокировать"
 BUTTON_A_REFRESH_RATES = "🔄 Обновить курсы"
@@ -292,6 +293,7 @@ _ADMIN_PANEL_REPLY_TEXTS = frozenset(
         BUTTON_A_CONFIRM,
         BUTTON_A_RATES,
         BUTTON_A_RESERVES,
+        BUTTON_A_CLEAN_FEES,
         BUTTON_A_BLOCK,
         BUTTON_A_UNBLOCK,
         BUTTON_A_REFRESH_RATES,
@@ -638,6 +640,14 @@ def init_db() -> None:
                 support_contact TEXT NOT NULL DEFAULT '@your_support'
             )
         """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS clean_fee_overrides (
+                currency TEXT NOT NULL,
+                tier INTEGER NOT NULL,
+                percent TEXT NOT NULL,
+                PRIMARY KEY (currency, tier)
+            )
+        """)
         # Гарантируем нужные столбцы в orders (на случай обновлений)
         _ensure_column(conn, "orders", "network", "TEXT")
         _ensure_column(conn, "orders", "payment_method", "TEXT")
@@ -695,6 +705,61 @@ def get_conn() -> sqlite3.Connection:
 
 
 # --- Настройки ---
+
+
+CLEAN_FEE_TIERS = {
+    "USD": (
+        ("$99 – $499", "7"),
+        ("$499 – $999", "5"),
+        ("$999 – $2999", "4.5"),
+        ("$2999 – $9999", "3"),
+        ("$9999 – $19999", "2.5"),
+        ("от $19999", "2.5"),
+    ),
+    "BTC": (
+        ("₿0.5 – ₿0.9999999", "2"),
+        ("₿1 – ₿999", "1.5"),
+        ("₿0.001 – ₿0.009999", "10"),
+        ("₿0.01 – ₿0.046999", "7"),
+        ("₿0.047 – ₿0.49999", "3"),
+    ),
+}
+
+
+def get_clean_fees() -> dict:
+    with get_conn() as conn:
+        overrides = {
+            (currency, tier): percent
+            for currency, tier, percent in conn.execute(
+                "SELECT currency, tier, percent FROM clean_fee_overrides"
+            )
+        }
+    return {
+        currency: [
+            {"range": label, "percent": overrides.get((currency, tier), default)}
+            for tier, (label, default) in enumerate(tiers, 1)
+        ]
+        for currency, tiers in CLEAN_FEE_TIERS.items()
+    }
+
+
+def set_clean_fee(currency: str, tier: int, value: str) -> None:
+    percent = value.replace(",", ".")
+    if (currency not in CLEAN_FEE_TIERS or not 1 <= tier <= len(CLEAN_FEE_TIERS[currency])
+            or not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,4})?", percent)
+            or float(percent) > 100):
+        raise ValueError("Invalid cleaning fee")
+    percent = percent.lstrip("0") or "0"
+    if percent.startswith("."):
+        percent = "0" + percent
+    if "." in percent:
+        percent = percent.rstrip("0").rstrip(".")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO clean_fee_overrides VALUES (?, ?, ?) "
+            "ON CONFLICT(currency, tier) DO UPDATE SET percent=excluded.percent",
+            (currency, tier, percent),
+        )
 
 
 def get_settings() -> dict:
@@ -1458,6 +1523,7 @@ def admin_menu_keyboard() -> ReplyKeyboardMarkup:
         [
             [BUTTON_A_ORDERS, BUTTON_A_CONFIRM],
             [BUTTON_A_RATES, BUTTON_A_RESERVES],
+            [BUTTON_A_CLEAN_FEES],
             [BUTTON_A_BLOCK, BUTTON_A_UNBLOCK],
             [BUTTON_A_TICKETS, BUTTON_A_REFRESH_RATES],
             ["🛒 Заявки на покупку", "💸 Заявки на продажу"],
@@ -5116,6 +5182,23 @@ async def admin_entry(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     return A_MENU
 
 
+async def admin_set_clean_fee(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.effective_user or not is_admin(update.effective_user.id):
+        return ConversationHandler.END
+    try:
+        currency, tier, value = context.args
+        currency, tier = currency.upper(), int(tier)
+        set_clean_fee(currency, tier, value)
+    except ValueError:
+        await update.message.reply_text(
+            "Формат: /clean_fee USD 1 4.5. Укажите номер строки и процент от 0 до 100."
+        )
+    else:
+        fee = get_clean_fees()[currency][tier - 1]
+        await update.message.reply_text(f"Сохранено: {fee['range']} — {fee['percent']}%")
+    return A_MENU
+
+
 async def admin_menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.message.text or not update.effective_user:
         return A_MENU
@@ -5172,6 +5255,19 @@ async def admin_menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE) 
                 parse_mode="HTML",
                 reply_markup=status_keyboard_sell(oid, is_qr=is_qr),
             )
+        return A_MENU
+    if text == BUTTON_A_CLEAN_FEES:
+        groups = [
+            currency + "\n" + "\n".join(
+                f"{index}. {row['range']} — {row['percent']}%"
+                for index, row in enumerate(rows, 1)
+            )
+            for currency, rows in get_clean_fees().items()
+        ]
+        await update.message.reply_text(
+            "\n\n".join(groups)
+            + "\n\nДля изменения укажите валюту, номер строки и процент. Пример: /clean_fee USD 1 4.5"
+        )
         return A_MENU
     if text == BUTTON_A_TICKETS:
         await update.message.reply_text(format_tickets_broadcast())
@@ -5735,6 +5831,7 @@ def main() -> None:
         ],
         states={
             A_MENU: [
+                CommandHandler("clean_fee", admin_set_clean_fee),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, admin_menu_router),
                 CallbackQueryHandler(admin_callback_status, pattern=r"^a:\d+:[PRDC]$"),
                 CallbackQueryHandler(admin_sell_status_callback, pattern=r"^sa:\d+:QR_TIME$"),

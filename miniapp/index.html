@@ -626,13 +626,7 @@
                 <p>Оператор расскажет, доступна ли услуга и на каких условиях.</p>
             </div>
         </div>
-        <div class="card clean-terms">
-            <span aria-hidden="true">◎</span>
-            <div>
-                <h2>Условия и комиссия</h2>
-                <p>Уточняются у оператора. В этом разделе можно открыть чат поддержки.</p>
-            </div>
-        </div>
+        <section class="card" id="clean-fee-rates" aria-label="Комиссия сервиса" aria-live="polite"></section>
         <button type="button" class="btn" onclick="openSupportChat()">Связаться с оператором</button>
     </section>
 
@@ -863,7 +857,34 @@
             });
         }
 
+        async function loadCleanFees() {
+            const rates = document.getElementById('clean-fee-rates');
+            rates.textContent = 'Загружаем комиссии…';
+            try {
+                const response = await fetch('/api/clean/fees', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Failed to load cleaning fees');
+                const fees = await response.json();
+                rates.replaceChildren();
+                for (const currency of ['USD', 'BTC']) {
+                    const heading = document.createElement('h3');
+                    heading.textContent = `Комиссия сервиса (${currency})`;
+                    heading.style.fontSize = '16px';
+                    const list = document.createElement('ul');
+                    list.style.cssText = 'list-style: none; padding: 0; margin: 8px 0 16px; line-height: 1.65';
+                    for (const fee of fees[currency]) {
+                        const row = document.createElement('li');
+                        row.textContent = `${fee.range} — ${fee.percent}%`;
+                        list.append(row);
+                    }
+                    rates.append(heading, list);
+                }
+            } catch {
+                rates.textContent = 'Не удалось загрузить комиссии. Откройте раздел «Чистка» ещё раз, чтобы повторить.';
+            }
+        }
+
         function switchTab(tabId, el, swipe = 0) {
+            if (tabId === "clean") void loadCleanFees();
             const previous = document.querySelector('.tab-content.active');
             document.querySelectorAll('.tab-leaving').forEach(finishTabExit);
             const wasActive = document.getElementById('tab-' + tabId)?.classList.contains('active');

@@ -45,6 +45,7 @@ from bot import (
     SWAP_NO_ASSETS,
     is_crypto_swap,
     get_effective_exchange_rates,
+    get_clean_fees,
     init_db,
     is_user_blocked,
     publicaml_enabled,
@@ -162,6 +163,11 @@ def config() -> Dict[str, Any]:
             "payment_methods": SALE_METHODS,
         },
     }
+
+
+@app.get("/api/clean/fees")
+def clean_fees() -> Dict[str, Any]:
+    return get_clean_fees()
 
 
 @app.get("/api/rates")
