@@ -150,7 +150,8 @@ AML_ADDRESS_INPUT = 32
     A_UNBLOCK_ID,
     A_REPLY_TO_USER,
     A_SELL_QR_TIME,
-) = range(50, 60)
+    A_CLEAN_FEE_INPUT,
+) = range(50, 61)
 
 DB_PATH = os.getenv("DB_PATH", "exchange_bot.db")
 ROLE_USER = "user"
@@ -5215,6 +5216,98 @@ async def admin_entry(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     return A_MENU
 
 
+def clean_fee_label(fee: dict) -> str:
+    label = fee["range"].replace("$", "").replace("₿", "")
+    return f"{label} — {fee['percent']}%"
+
+
+def clean_fee_menu(currency: str | None = None):
+    fees = get_clean_fees()
+    groups = []
+    buttons = []
+    for code in (currency,) if currency else fees:
+        rows = sorted(enumerate(fees[code], 1), key=lambda row: float(row[1]["percent"]))
+        labels = [clean_fee_label(fee) for _, fee in rows]
+        groups.append(f"Комиссия сервиса ({code})\n" + "\n".join(labels))
+        if currency:
+            buttons.extend(
+                [InlineKeyboardButton(label, callback_data=f"clean_fee:{code}:{tier}")]
+                for (tier, _), label in zip(rows, labels)
+            )
+    if currency:
+        buttons.append([InlineKeyboardButton("‹ К выбору валюты", callback_data="clean_fee:menu")])
+    else:
+        buttons.append([InlineKeyboardButton(code, callback_data=f"clean_fee:{code}") for code in fees])
+    prompt = "Выберите строку." if currency else "Выберите валюту."
+    return "\n\n".join((*groups, prompt)), InlineKeyboardMarkup(buttons)
+
+
+async def send_clean_fee_menu(update, context, currency=None, confirmation=None) -> int:
+    text, keyboard = clean_fee_menu(currency)
+    if confirmation:
+        text = f"{confirmation}\n\n{text}"
+    message = await update.message.reply_text(text, reply_markup=keyboard)
+    context.user_data["clean_fee_panel"] = (update.effective_chat.id, message.message_id)
+    context.user_data.pop("clean_fee_selection", None)
+    return A_MENU
+
+
+async def admin_clean_fee_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int | None:
+    query = update.callback_query
+    if not update.effective_user or not is_admin(update.effective_user.id):
+        await query.answer("Доступ запрещён.", show_alert=True)
+        return ConversationHandler.END
+    if not query.message or context.user_data.get("clean_fee_panel") != (
+        update.effective_chat.id, query.message.message_id
+    ):
+        await query.answer("Откройте «Комиссия чистки» заново.", show_alert=True)
+        return None
+
+    parts = query.data.split(":")
+    currency = parts[1] if parts[1] != "menu" else None
+    await query.answer()
+    if len(parts) == 2:
+        text, keyboard = clean_fee_menu(currency)
+        await query.edit_message_text(text, reply_markup=keyboard)
+        context.user_data.pop("clean_fee_selection", None)
+        return A_MENU
+
+    tier = int(parts[2])
+    fee = get_clean_fees()[currency][tier - 1]
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("‹ К выбору строки", callback_data=f"clean_fee:{currency}")
+    ]])
+    await query.edit_message_text(
+        f"{currency}: {clean_fee_label(fee)}\n\nВведите новый процент, например 1,5.",
+        reply_markup=keyboard,
+    )
+    context.user_data["clean_fee_selection"] = (update.effective_chat.id, currency, tier)
+    return A_CLEAN_FEE_INPUT
+
+
+async def admin_clean_fee_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.effective_user or not is_admin(update.effective_user.id):
+        return ConversationHandler.END
+    text = update.message.text.strip()
+    if text in _ADMIN_PANEL_REPLY_TEXTS:
+        context.user_data.pop("clean_fee_selection", None)
+        return await admin_menu_router(update, context)
+    selection = context.user_data.get("clean_fee_selection")
+    if not selection or selection[0] != update.effective_chat.id:
+        return await send_clean_fee_menu(update, context)
+    _, currency, tier = selection
+    try:
+        set_clean_fee(currency, tier, text)
+    except ValueError:
+        await update.message.reply_text("Введите процент от 0 до 100, например 1,5.")
+        return A_CLEAN_FEE_INPUT
+
+    fee = get_clean_fees()[currency][tier - 1]
+    return await send_clean_fee_menu(
+        update, context, currency, f"Сохранено: {clean_fee_label(fee)}."
+    )
+
+
 async def admin_set_clean_fee(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.effective_user or not is_admin(update.effective_user.id):
         return ConversationHandler.END
@@ -5228,7 +5321,7 @@ async def admin_set_clean_fee(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
     else:
         fee = get_clean_fees()[currency][tier - 1]
-        await update.message.reply_text(f"Сохранено: {fee['range']} — {fee['percent']}%")
+        await update.message.reply_text(f"Сохранено: {clean_fee_label(fee)}.")
     return A_MENU
 
 
@@ -5290,18 +5383,7 @@ async def admin_menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             )
         return A_MENU
     if text == BUTTON_A_CLEAN_FEES:
-        groups = [
-            currency + "\n" + "\n".join(
-                f"{index}. {row['range']} — {row['percent']}%"
-                for index, row in enumerate(rows, 1)
-            )
-            for currency, rows in get_clean_fees().items()
-        ]
-        await update.message.reply_text(
-            "\n\n".join(groups)
-            + "\n\nДля изменения укажите валюту, номер строки и процент. Пример: /clean_fee USD 1 4.5"
-        )
-        return A_MENU
+        return await send_clean_fee_menu(update, context)
     if text == BUTTON_A_TICKETS:
         await update.message.reply_text(format_tickets_broadcast())
         return A_MENU
@@ -5865,10 +5947,15 @@ def main() -> None:
         states={
             A_MENU: [
                 CommandHandler("clean_fee", admin_set_clean_fee),
+                CallbackQueryHandler(admin_clean_fee_callback, pattern=r"^clean_fee:(?:menu|USD(?::[1-6])?|BTC(?::[1-5])?)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, admin_menu_router),
                 CallbackQueryHandler(admin_callback_status, pattern=r"^a:\d+:[PRDC]$"),
                 CallbackQueryHandler(admin_sell_status_callback, pattern=r"^sa:\d+:QR_TIME$"),
                 CallbackQueryHandler(ticket_start_callback, pattern=r"^ticket:\d+$"),
+            ],
+            A_CLEAN_FEE_INPUT: [
+                CallbackQueryHandler(admin_clean_fee_callback, pattern=r"^clean_fee:(?:menu|USD|BTC)$"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, admin_clean_fee_input),
             ],
             A_CONF_ORDER: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, admin_confirm_order_id),
