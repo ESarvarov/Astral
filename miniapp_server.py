@@ -46,6 +46,7 @@ from bot import (
     is_crypto_swap,
     get_effective_exchange_rates,
     get_clean_fees,
+    update_order_tx_hash,
     init_db,
     is_user_blocked,
     publicaml_enabled,
@@ -455,7 +456,7 @@ def miniapp_swap_step(payload: SwapAction, telegram_init_data: Optional[str] = H
 
 
 class SaleHash(BaseModel):
-    value: str = Field(..., min_length=16, max_length=160)
+    value: str = Field(..., max_length=160)
 
 
 @app.post("/api/sell/orders/{order_id}/hash")
@@ -464,15 +465,13 @@ def submit_sale_hash(order_id: int, payload: SaleHash, tasks: BackgroundTasks,
     owner = sale_owner(telegram_init_data)
     if not 0 < order_id < 2**63:
         raise HTTPException(404, "Заявка не найдена.")
-    if any(c.isspace() for c in payload.value):
-        raise HTTPException(400, "Введите TX Hash без пробелов.")
-    with get_conn() as conn:
-        changed = conn.execute("UPDATE orders SET tx_hash=?, updated_at=? WHERE id=? AND telegram_id=? "
-                               "AND order_type='sell' AND status=?",
-                               (payload.value, datetime.now(timezone.utc).isoformat(), order_id, owner, STATUS_SELL_CHECKING))
-        if not changed.rowcount:
-            raise HTTPException(409, "Заявка не ожидает проверки поступления.")
-    tasks.add_task(notify_sale_admins, f"Продажа #{order_id}. Клиент передал TX Hash: {payload.value}")
+    try:
+        tx_hash = update_order_tx_hash(order_id, owner, payload.value)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    if tx_hash is None:
+        raise HTTPException(409, "Заявка не ожидает проверки поступления.")
+    tasks.add_task(notify_sale_admins, f"Продажа #{order_id}. Клиент передал TX Hash: {tx_hash}")
     return {"status": STATUS_SELL_CHECKING}
 
 

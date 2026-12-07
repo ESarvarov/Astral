@@ -803,16 +803,45 @@ def set_order_expiry(order_id: int, minutes: int = 60) -> str:
     return expires_at
 
 
-def update_order_tx_hash(order_id: int, tx_hash: str) -> bool:
-    now = datetime.now(timezone.utc).isoformat()
-    with get_conn() as conn:
-        cur = conn.cursor()
-        cur.execute(
-            "UPDATE orders SET tx_hash = ?, updated_at = ? WHERE id = ?",
-            (tx_hash, now, order_id),
+def validate_sale_tx_hash(value: str, network: str | None) -> str:
+    tx_hash = value.strip()
+    if network == "Solana":
+        alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+        if re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{64,88}", tx_hash):
+            number = 0
+            for character in tx_hash:
+                number = number * 58 + alphabet.index(character)
+            leading_zeroes = len(tx_hash) - len(tx_hash.lstrip("1"))
+            if leading_zeroes + (number.bit_length() + 7) // 8 == 64:
+                return tx_hash
+        raise ValueError("Некорректный TX Hash Solana. Вставьте полную подпись транзакции в формате Base58.")
+    evm = network in {"ERC20", "BEP20"}
+    pattern = r"(?:0[xX])?[0-9A-Fa-f]{64}" if evm else r"[0-9A-Fa-f]{64}"
+    if not re.fullmatch(pattern, tx_hash):
+        hint = " Для этой сети допустим префикс 0x." if evm else ""
+        raise ValueError(
+            "Некорректный формат TX Hash. Вставьте 64 символа: цифры 0–9 и латинские буквы A–F."
+            + hint
         )
-        conn.commit()
-        return cur.rowcount > 0
+    return tx_hash
+
+
+def update_order_tx_hash(order_id: int, owner: int, value: str) -> str | None:
+    with get_conn() as conn:
+        order = conn.execute(
+            "SELECT network FROM orders WHERE id=? AND telegram_id=? AND order_type='sell' AND status=?",
+            (order_id, owner, STATUS_SELL_CHECKING),
+        ).fetchone()
+        if order is None:
+            return None
+        network, = order
+        tx_hash = validate_sale_tx_hash(value, network)
+        changed = conn.execute(
+            "UPDATE orders SET tx_hash=?, updated_at=? WHERE id=? AND telegram_id=? "
+            "AND order_type='sell' AND status=? AND network IS ?",
+            (tx_hash, datetime.now(timezone.utc).isoformat(), order_id, owner, STATUS_SELL_CHECKING, network),
+        ).rowcount
+    return tx_hash if changed else None
 
 
 def is_sell_order_expired(order_id: int) -> bool:
@@ -3055,22 +3084,26 @@ async def sell_checking_actions_callback(update: Update, context: ContextTypes.D
 
 
 async def sell_txhash_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if not update.message or not update.message.text:
+    if not update.message or not update.message.text or not update.effective_user:
         return SELL_TXHASH_INPUT
 
-    tx_hash = update.message.text.strip()
-    if len(tx_hash) < 16 or " " in tx_hash:
-        await update.message.reply_text(
-            "Некорректный формат TX Hash. Вставьте хеш транзакции без пробелов:"
+    order_id = context.user_data.get("sell_txhash_order_id")
+    try:
+        tx_hash = (
+            update_order_tx_hash(order_id, update.effective_user.id, update.message.text)
+            if order_id else None
         )
+    except ValueError as error:
+        await update.message.reply_text(str(error))
         return SELL_TXHASH_INPUT
 
-    order_id = context.user_data.pop("sell_txhash_order_id", None)
-    if not order_id:
-        await update.message.reply_text("Заявка не найдена. Вернитесь в меню.")
+    context.user_data.pop("sell_txhash_order_id", None)
+    if tx_hash is None:
+        await update.message.reply_text(
+            "Заявка не ожидает проверки поступления.",
+            reply_markup=main_menu_keyboard(update.effective_user.id),
+        )
         return CHOOSING
-
-    update_order_tx_hash(order_id, tx_hash)
 
     for aid in _all_admin_ids():
         try:
@@ -5240,7 +5273,7 @@ async def admin_menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         for r in rows:
             oid, tg_id, from_c, to_c, amount, total, network, method, wallet, status, tx_hash = r
             is_qr = (method == SELL_METHOD_QR)
-            tx_line = f"TX Hash: <code>{tx_hash}</code>\n" if tx_hash else "TX Hash: не указан\n"
+            tx_line = f"TX Hash: <code>{escape(tx_hash)}</code>\n" if tx_hash else "TX Hash: не указан\n"
             text_msg = (
                 f"💸 <b>Продажа #{oid}</b> | {status}\n"
                 f"User: <code>{tg_id}</code>\n"
