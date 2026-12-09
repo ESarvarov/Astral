@@ -68,6 +68,18 @@ def buy_network_available(currency, network):
     return network in CRYPTO_NETWORKS.get(currency, ()) and network.casefold() not in disabled
 
 
+def exchange_inline_navigation(mode, markup=None):
+    rows = [
+        list(row) for row in (markup.inline_keyboard if markup else ())
+        if not (len(row) == 1 and row[0].callback_data == f"{mode}_menu")
+    ]
+    rows.append([
+        InlineKeyboardButton("Назад", callback_data=f"{mode}_back"),
+        InlineKeyboardButton("В меню", callback_data=f"{mode}_menu"),
+    ])
+    return InlineKeyboardMarkup(rows)
+
+
 def exchange_network_keyboard(currency, mode):
     buttons = [InlineKeyboardButton(BUY_NETWORK_LABELS.get(net, net), callback_data=f"{mode}_net:{net}")
                for net in buy_network_options(currency)]
@@ -83,14 +95,14 @@ BUY_CURRENCY_EMOJI = {'BTC': '5247166952887069627', 'ETH': '5244496526906013220'
 
 
 def buy_currency_keyboard(*, with_icons=True):
-    return InlineKeyboardMarkup([
+    return exchange_inline_navigation("buy", InlineKeyboardMarkup([
         [InlineKeyboardButton(
             currency,
             callback_data=f"buy_cur:{currency}",
             api_kwargs={"icon_custom_emoji_id": BUY_CURRENCY_EMOJI[currency]} if with_icons else None,
         )]
         for currency in ALLOWED_BUY_CRYPTO
-    ])
+    ]))
 
 
 async def send_buy_currency_keyboard(send):
@@ -120,7 +132,7 @@ def buy_payment_keyboard(include_menu=True, with_icons=True):
     )] for method in PAYMENT_METHODS]
     if include_menu:
         rows.append([InlineKeyboardButton("В меню", callback_data="buy_menu")])
-    return InlineKeyboardMarkup(rows)
+    return exchange_inline_navigation("buy", InlineKeyboardMarkup(rows))
 
 
 async def send_buy_payment_keyboard(send, text, *, include_menu=True):
@@ -1633,16 +1645,16 @@ async def buy_paid_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     order_id = int(data.split(":")[1])
     row = get_order_by_id(order_id)
     if not row or not update.effective_user or row[1] != update.effective_user.id:
-        await query.edit_message_text("Заявка не найдена.")
+        await query.edit_message_text("Заявка не найдена.", reply_markup=exchange_inline_navigation("buy"))
         return CHOOSING
         
     context.user_data["buy_receipt_order_id"] = order_id
     
     # Создаем inline-кнопку "Загрузить чек"
-    keyboard = InlineKeyboardMarkup([
+    keyboard = exchange_inline_navigation("buy", InlineKeyboardMarkup([
         [InlineKeyboardButton("📎 Как загрузить чек", callback_data=f"buy_upload_receipt:{order_id}")],
         [InlineKeyboardButton("В меню", callback_data="buy_menu")]
-    ])
+    ]))
     
     await query.edit_message_text(
         f"Загрузите чек об оплате по заявке {order_id}.\n\n"
@@ -1651,29 +1663,29 @@ async def buy_paid_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     )
     return BUY_RECEIPT_UPLOAD
 
-async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if not update.message or not update.effective_user:
+async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE, *, state=None) -> int:
+    if not update.effective_message or not update.effective_user:
         return CHOOSING
 
     # Нажали "В меню" — НЕ удаляем buy_draft, чтобы в меню появилась кнопка "Продолжить обмен"
-    if update.message.text == BUTTON_BACK_TO_MENU:
+    if update.message and update.message.text == BUTTON_BACK_TO_MENU:
         return await show_menu(update, context, preface="Покупка приостановлена. Черновик сохранён.\n")
 
-    current_state = context.user_data.get("buy_last_state")
+    current_state = state if state is not None else context.user_data.get("buy_last_state")
     draft = context.user_data.get("buy_draft", {})
 
     # Если мы на первом шаге (выбор валюты) — возвращаемся в меню, сохраняя черновик
     if current_state is None or current_state == BUY_CURRENCY:
         if current_state == BUY_CURRENCY and "currency" in draft:
             context.user_data.pop("buy_last_state", None)
-            await send_buy_currency_keyboard(update.message.reply_text)
+            await send_buy_currency_keyboard(update.effective_message.reply_text)
             return BUY_CURRENCY
 
         return await show_menu(update, context, preface="Возврат в меню. Черновик сохранён.\n")
 
     if current_state == BUY_NETWORK:
         context.user_data.pop("buy_last_state", None)
-        await send_buy_currency_keyboard(update.message.reply_text)
+        await send_buy_currency_keyboard(update.effective_message.reply_text)
         return BUY_CURRENCY
 
     elif current_state == BUY_PAYMENT:
@@ -1682,22 +1694,22 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         if len(networks) > 1:
             context.user_data["buy_last_state"] = BUY_NETWORK
             keyboard = buy_network_keyboard(crypto)
-            await update.message.reply_text(
+            await update.effective_message.reply_text(
                 f"Вы выбрали: <b>{crypto}</b>\nВыберите сеть для получения:",
                 parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard)
+                reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard))
             )
             return BUY_NETWORK
         else:
             # Без рекурсии: сразу отдаём экран выбора валюты
             context.user_data.pop("buy_last_state", None)
-            await send_buy_currency_keyboard(update.message.reply_text)
+            await send_buy_currency_keyboard(update.effective_message.reply_text)
             return BUY_CURRENCY
 
     elif current_state == BUY_AMOUNT_MODE:
         context.user_data["buy_last_state"] = BUY_PAYMENT
         await send_buy_payment_keyboard(
-            update.message.reply_text,
+            update.effective_message.reply_text,
             f"Вы покупаете: <b>{draft.get('currency')}</b>\n"
             f"Сеть получения: <b>{draft.get('network')}</b>\n"
             f"Выберите способ оплаты:",
@@ -1711,13 +1723,13 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             [InlineKeyboardButton("Сумму оплаты (в RUB)", callback_data="buy_mode:fiat")],
             [InlineKeyboardButton("Сумму криптовалюты", callback_data="buy_mode:crypto")]
         ]
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"К покупке: <b>{draft.get('currency')}</b>\n"
             f"Сеть: <b>{draft.get('network')}</b>\n"
             f"Способ оплаты: <b>{draft.get('payment_method')}</b>\n\n"
             f"Какую сумму хотите указать?",
             parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard)
+            reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard))
         )
         return BUY_AMOUNT_MODE
 
@@ -1728,7 +1740,7 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             if draft.get("amount_mode") == "fiat"
             else f"Введите количество {draft.get('currency')}, которое хотите получить:"
         )
-        await update.message.reply_text(prompt)
+        await update.effective_message.reply_text(prompt, reply_markup=exchange_inline_navigation("buy"))
         return BUY_AMOUNT_INPUT
 
     elif current_state == BUY_WALLET_INPUT:
@@ -1737,24 +1749,29 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             [InlineKeyboardButton("Подтвердить расчёт", callback_data="buy_rate:confirm")],
             [InlineKeyboardButton("Изменить сумму", callback_data="buy_rate:change")]
         ]
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"Оплата: <b>{draft.get('pay_amount', 0):.2f} RUB</b>\n"
             f"Получение: <b>{draft.get('receive_amount', 0):.6f} {draft.get('currency')}</b>\n"
             f"Курс: <b>1 {draft.get('currency')} = {draft.get('rate', 0):.2f} RUB</b>\n\n"
             f"Подтвердите расчёт:",
             parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard)
+            reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard))
         )
         return BUY_RATE_CONFIRM
 
     elif current_state == BUY_WALLET_CONFIRM:
         context.user_data["buy_last_state"] = BUY_WALLET_INPUT
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             f"Укажите адрес кошелька для получения <b>{draft.get('currency')}</b>.\n"
             f"Сеть: <b>{draft.get('network')}</b>.",
-            parse_mode="HTML"
+            parse_mode="HTML", reply_markup=exchange_inline_navigation("buy")
         )
         return BUY_WALLET_INPUT
+
+    if current_state == BUY_FINAL_CONFIRM and draft.get("wallet"):
+        context.user_data["buy_last_state"] = BUY_WALLET_CONFIRM
+        await show_buy_wallet_confirmation(update.effective_message.reply_text, draft)
+        return BUY_WALLET_CONFIRM
 
     return await show_menu(update, context)
 
@@ -1766,13 +1783,13 @@ async def buy_upload_receipt_callback(update: Update, context: ContextTypes.DEFA
     order_id = int(query.data.split(":")[1])
     row = get_order_by_id(order_id)
     if not row or not update.effective_user or row[1] != update.effective_user.id:
-        await query.edit_message_text("Заявка не найдена.")
+        await query.edit_message_text("Заявка не найдена.", reply_markup=exchange_inline_navigation("buy"))
         return CHOOSING
     context.user_data["buy_receipt_order_id"] = order_id
     
     await query.edit_message_text(
         f"Чтобы загрузить чек, нажмите на скрепку 📎 в строке ввода сообщения и выберите фото или файл.\n\n"
-        f"Ожидаю ваш чек по заявке #{order_id}."
+        f"Ожидаю ваш чек по заявке #{order_id}.", reply_markup=exchange_inline_navigation("buy")
     )
     return BUY_RECEIPT_UPLOAD
 
@@ -2012,13 +2029,13 @@ async def buy_receipt_upload(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     order_id = context.user_data.get("buy_receipt_order_id")
     if not order_id:
-        await update.message.reply_text("Ошибка: заявка не найдена. Начните заново.")
+        await update.message.reply_text("Ошибка: заявка не найдена. Начните заново.", reply_markup=exchange_inline_navigation("buy"))
         return CHOOSING
 
     row = get_order_by_id(order_id)
     if not row or not update.effective_user or row[1] != update.effective_user.id:
         context.user_data.pop("buy_receipt_order_id", None)
-        await update.message.reply_text("Заявка не найдена.")
+        await update.message.reply_text("Заявка не найдена.", reply_markup=exchange_inline_navigation("buy"))
         return CHOOSING
 
     file_id = None
@@ -2028,13 +2045,13 @@ async def buy_receipt_upload(update: Update, context: ContextTypes.DEFAULT_TYPE)
         file_id = update.message.document.file_id
 
     if not file_id:
-        await update.message.reply_text("Пожалуйста, отправьте фото или файл с чеком.")
+        await update.message.reply_text("Пожалуйста, отправьте фото или файл с чеком.", reply_markup=exchange_inline_navigation("buy"))
         return BUY_RECEIPT_UPLOAD
 
     # Сохраняем file_id в БД и меняем статус
     if not submit_pending_order(order_id, update.effective_user.id, "buy", receipt=file_id):
         context.user_data.pop("buy_receipt_order_id", None)
-        await update.message.reply_text("Заявка больше не ожидает чек. Откройте её для проверки статуса.")
+        await update.message.reply_text("Заявка больше не ожидает чек. Откройте её для проверки статуса.", reply_markup=exchange_inline_navigation("buy"))
         return CHOOSING
 
     # Берём дополнительные поля (network, payment_method) для уведомления админов
@@ -2143,7 +2160,7 @@ async def buy_currency_selected(update: Update, context: ContextTypes.DEFAULT_TY
     await query.edit_message_text(
         f"Вы выбрали: <b>{crypto}</b>\nВыберите сеть для получения. Убедитесь, что она совпадает с сетью вашего кошелька.",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard))
     )
     context.user_data["buy_last_state"] = BUY_CURRENCY
     return BUY_NETWORK
@@ -2203,7 +2220,7 @@ async def buy_payment_selected(update: Update, context: ContextTypes.DEFAULT_TYP
         f"Способ оплаты: <b>{context.user_data['buy_draft']['payment_method']}</b>\n\n"
         f"Какую сумму хотите указать?",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard))
     )
     context.user_data["buy_last_state"] = BUY_PAYMENT
     return BUY_AMOUNT_MODE
@@ -2223,7 +2240,7 @@ async def buy_amount_mode_selected(update: Update, context: ContextTypes.DEFAULT
     else:
         prompt = f"Введите количество {context.user_data['buy_draft']['currency']}, которое хотите получить:"
         
-    await query.edit_message_text(prompt)
+    await query.edit_message_text(prompt, reply_markup=exchange_inline_navigation("buy"))
     context.user_data["buy_last_state"] = BUY_AMOUNT_MODE
     return BUY_AMOUNT_INPUT
 
@@ -2237,7 +2254,7 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if not math.isfinite(amount) or amount <= 0:
             raise ValueError
     except ValueError:
-        await update.message.reply_text("Введите корректную положительную сумму (например, 5000 или 10.5).")
+        await update.message.reply_text("Введите корректную положительную сумму (например, 5000 или 10.5).", reply_markup=exchange_inline_navigation("buy"))
         return BUY_AMOUNT_INPUT
         
     draft = context.user_data["buy_draft"]
@@ -2252,7 +2269,7 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if not math.isfinite(rub_per_crypto) or rub_per_crypto <= 0:
             raise ValueError("Invalid exchange rate")
     except Exception:
-        await update.message.reply_text("Не удалось получить курс. Попробуйте позже.")
+        await update.message.reply_text("Не удалось получить курс. Попробуйте позже.", reply_markup=exchange_inline_navigation("buy"))
         context.user_data["buy_last_state"] = BUY_AMOUNT_INPUT
         return BUY_AMOUNT_INPUT
         
@@ -2264,7 +2281,7 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         pay_amount = receive_amount * rub_per_crypto
         
     if not all(math.isfinite(value) and value > 0 for value in (pay_amount, receive_amount)):
-        await update.message.reply_text("Не удалось рассчитать эту сумму. Введите другую сумму.")
+        await update.message.reply_text("Не удалось рассчитать эту сумму. Введите другую сумму.", reply_markup=exchange_inline_navigation("buy"))
         return BUY_AMOUNT_INPUT
 
     draft["pay_amount"] = pay_amount
@@ -2287,7 +2304,7 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         f"Курс: <b>1 {crypto} = {rub_per_crypto:.2f} RUB</b>\n\n"
         f"Подтвердите расчёт, чтобы продолжить."
     )
-    await update.message.reply_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)))
     context.user_data["buy_last_state"] = BUY_AMOUNT_INPUT
     return BUY_RATE_CONFIRM
 
@@ -2307,7 +2324,7 @@ async def buy_rate_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             prompt = "Введите сумму в рублях (RUB), которую хотите оплатить:"
         else:
             prompt = f"Введите количество {draft['currency']}, которое хотите получить:"
-        await query.edit_message_text(prompt)
+        await query.edit_message_text(prompt, reply_markup=exchange_inline_navigation("buy"))
         return BUY_AMOUNT_INPUT
         
     if action == "confirm":
@@ -2317,7 +2334,7 @@ async def buy_rate_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             f"Укажите адрес кошелька для получения <b>{draft['currency']}</b>.\n"
             f"Сеть: <b>{draft['network']}</b>.\n"
             f"Проверьте, что адрес поддерживает эту сеть. Неверный адрес или сеть могут привести к непоступлению средств.",
-            parse_mode="HTML"
+            parse_mode="HTML", reply_markup=exchange_inline_navigation("buy")
         )
         context.user_data["buy_last_state"] = BUY_RATE_CONFIRM
         return BUY_WALLET_INPUT
@@ -2333,7 +2350,7 @@ async def buy_wallet_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     wallet = update.message.text.strip()
     if not valid_wallet_address(wallet, draft["network"]):
         await update.message.reply_text(
-            f"Адрес не соответствует сети {draft['network']}. Проверьте адрес и отправьте его снова."
+            f"Адрес не соответствует сети {draft['network']}. Проверьте адрес и отправьте его снова.", reply_markup=exchange_inline_navigation("buy")
         )
         return BUY_WALLET_INPUT
 
@@ -2357,7 +2374,7 @@ async def show_buy_wallet_confirmation(send, draft):
         f"Адрес: <code>{escape(wallet)}</code>\n\n"
         f"Убедитесь, что адрес верен и принимает переводы в выбранной сети."
     )
-    await send(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+    await send(text, parse_mode="HTML", reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)))
 
 
 async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -2374,7 +2391,7 @@ async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text(
             f"Укажите адрес кошелька для получения <b>{draft['currency']}</b>.\n"
             f"Сеть: <b>{draft['network']}</b>.",
-            parse_mode="HTML"
+            parse_mode="HTML", reply_markup=exchange_inline_navigation("buy")
         )
         return BUY_WALLET_INPUT
         
@@ -2384,7 +2401,7 @@ async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if not valid_wallet_address(draft.get("wallet", ""), draft.get("network", "")):
             draft.pop("wallet", None)
             await query.edit_message_text(
-                f"Адрес не соответствует сети {draft.get('network', 'получения')}. Введите адрес заново."
+                f"Адрес не соответствует сети {draft.get('network', 'получения')}. Введите адрес заново.", reply_markup=exchange_inline_navigation("buy")
             )
             return BUY_WALLET_INPUT
         keyboard = [
@@ -2401,7 +2418,7 @@ async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
             f"Адрес получения: <code>{escape(draft['wallet'])}</code>\n\n"
             f"Подтвердите условия и создание заявки."
         )
-        await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+        await query.edit_message_text(text, parse_mode="HTML", reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)))
         context.user_data["buy_last_state"] = BUY_WALLET_CONFIRM
         return BUY_FINAL_CONFIRM
 
@@ -2424,21 +2441,21 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return await buy_choose_payment(update, context, query)
     if not buy_network_available(draft.get("currency"), draft.get("network", "")):
         await query.edit_message_text("Эта сеть временно недоступна.",
-            reply_markup=InlineKeyboardMarkup(buy_network_keyboard(draft.get("currency"))))
+            reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(buy_network_keyboard(draft.get("currency")))))
         return BUY_NETWORK
     if not valid_wallet_address(draft.get("wallet", ""), draft.get("network", "")):
         draft.pop("wallet", None)
         await query.edit_message_text(
-            f"Адрес не соответствует сети {draft.get('network', 'получения')}. Введите адрес заново."
+            f"Адрес не соответствует сети {draft.get('network', 'получения')}. Введите адрес заново.", reply_markup=exchange_inline_navigation("buy")
         )
         return BUY_WALLET_INPUT
     details = get_buy_payment_details(draft["payment_method"])
     if not details:
         await query.edit_message_text(
             "Ошибка: реквизиты для оплаты не выдались. Выберите другой способ оплаты",
-            reply_markup=InlineKeyboardMarkup([[
+            reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup([[
                 InlineKeyboardButton("Изменить метод оплаты", callback_data="buy_final:change_payment"),
-            ]]),
+            ]])),
         )
         return BUY_FINAL_CONFIRM
     user_id = update.effective_user.id
@@ -2473,7 +2490,7 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         f"Реквизиты: {escape(details)}\n\n"
         f"После оплаты нажмите «Я оплатил».",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard)
+        reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard))
     )
     return BUY_PAYMENT_WAIT
 
@@ -2528,7 +2545,7 @@ async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     await message.reply_text(
         "Какую криптовалюту хотите продать? Выберите вариант из списка.",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
     )
     return SELL_CURRENCY
 
@@ -2553,7 +2570,7 @@ async def sell_currency_selected(update: Update, context: ContextTypes.DEFAULT_T
     if not networks:
         await query.edit_message_text(
             f"Сетей для продажи <b>{crypto}</b> сейчас нет. Выберите другую криптовалюту.",
-            parse_mode="HTML",
+            parse_mode="HTML", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_CURRENCY
 
@@ -2568,7 +2585,7 @@ async def sell_currency_selected(update: Update, context: ContextTypes.DEFAULT_T
         f"Вы выбрали: <b>{crypto}</b>.\n"
         f"Выберите сеть, по которой будете отправлять криптовалюту. Она должна совпадать с сетью кошелька.",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
     )
     context.user_data["sell_last_state"] = SELL_CURRENCY
     return SELL_NETWORK
@@ -2610,11 +2627,11 @@ async def sell_show_payment_methods(
     )
     if query:
         await query.edit_message_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
-    elif update.message:
-        await update.message.reply_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+    elif update.effective_message:
+        await update.effective_message.reply_text(
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
     return SELL_PAYMENT
 
@@ -2672,11 +2689,11 @@ async def sell_show_amount_mode(
     context.user_data["sell_last_state"] = SELL_PAYMENT
     if query:
         await query.edit_message_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
-    elif update.message:
-        await update.message.reply_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+    elif update.effective_message:
+        await update.effective_message.reply_text(
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
     return SELL_AMOUNT_MODE
 
@@ -2699,7 +2716,7 @@ async def sell_amount_mode_selected(update: Update, context: ContextTypes.DEFAUL
         if mode == "crypto"
         else "Введите желаемую сумму выплаты в рублях (RUB):"
     )
-    await query.edit_message_text(prompt)
+    await query.edit_message_text(prompt, reply_markup=exchange_inline_navigation("sell"))
     context.user_data["sell_last_state"] = SELL_AMOUNT_MODE
     return SELL_AMOUNT_INPUT
 
@@ -2715,7 +2732,7 @@ async def sell_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             raise ValueError
     except ValueError:
         await update.message.reply_text(
-            "Некорректная сумма. Введите положительное число (например, 0.05 или 15000)."
+            "Некорректная сумма. Введите положительное число (например, 0.05 или 15000).", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_AMOUNT_INPUT
 
@@ -2727,18 +2744,18 @@ async def sell_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         crypto_amount, payout_rub, rate, comm = _sell_calculate(crypto, mode, amount)
     except Exception:
         await update.message.reply_text(
-            "Не удалось выполнить расчёт по текущему курсу. Попробуйте позже."
+            "Не удалось выполнить расчёт по текущему курсу. Попробуйте позже.", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_AMOUNT_INPUT
 
     settings = get_settings()
     if not all(math.isfinite(value) and value > 0 for value in (crypto_amount, payout_rub)):
-        await update.message.reply_text("Не удалось рассчитать эту сумму. Введите другую сумму.")
+        await update.message.reply_text("Не удалось рассчитать эту сумму. Введите другую сумму.", reply_markup=exchange_inline_navigation("sell"))
         return SELL_AMOUNT_INPUT
     if payout_rub < float(settings.get("min_amount_withdraw_rub", 500.0)):
         await update.message.reply_text(
             f"Сумма выплаты ({payout_rub:.2f} RUB) меньше минимальной "
-            f"({settings.get('min_amount_withdraw_rub', 500.0)} RUB). Укажите большую сумму."
+            f"({settings.get('min_amount_withdraw_rub', 500.0)} RUB). Укажите большую сумму.", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_AMOUNT_INPUT
 
@@ -2780,11 +2797,11 @@ async def sell_show_rate_confirm(
     )
     if query:
         await query.edit_message_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
-    elif update.message:
-        await update.message.reply_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+    elif update.effective_message:
+        await update.effective_message.reply_text(
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
     return SELL_RATE_CONFIRM
 
@@ -2814,7 +2831,7 @@ async def sell_rate_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
         # Иначе Экран 6: ввод реквизитов карты
         await query.edit_message_text(
-            "Укажите реквизиты карты, на которую хотите получить выплату (номер карты или номер телефона СБП и банк):"
+            "Укажите реквизиты карты, на которую хотите получить выплату (номер карты или номер телефона СБП и банк):", reply_markup=exchange_inline_navigation("sell")
         )
         context.user_data["sell_last_state"] = SELL_RATE_CONFIRM
         return SELL_CARD_INPUT
@@ -2829,7 +2846,7 @@ async def sell_card_input(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     digits = re.sub(r"\D", "", card_details)
     if len(digits) < 10 or len(card_details) > 120:
         await update.message.reply_text(
-            "Формат реквизитов не распознан. Укажите корректный номер карты (16 цифр) или телефон СБП и банк:"
+            "Формат реквизитов не распознан. Укажите корректный номер карты (16 цифр) или телефон СБП и банк:", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_CARD_INPUT
 
@@ -2853,7 +2870,7 @@ async def show_sell_card_confirmation(send, card_details):
         f"<code>{escape(card_details)}</code>\n\n"
         f"Подтвердите, что данные указаны верно.",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
     )
 
 
@@ -2869,7 +2886,7 @@ async def sell_card_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     action = query.data.split(":", 1)[1]
     if action == "change":
         await query.edit_message_text(
-            "Укажите реквизиты карты, на которую хотите получить выплату:"
+            "Укажите реквизиты карты, на которую хотите получить выплату:", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_CARD_INPUT
 
@@ -2916,11 +2933,11 @@ async def sell_show_final_confirm(
     )
     if query:
         await query.edit_message_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
     elif update.message:
         await update.message.reply_text(
-            text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard)
+            text, parse_mode="HTML", reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard))
         )
     return SELL_FINAL_CONFIRM
 
@@ -2940,7 +2957,7 @@ async def sell_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     if action == "change_pay":
         return await sell_show_payment_methods(update, context, query)
     if action == "change_card":
-        await query.edit_message_text("Укажите новые реквизиты карты для выплаты:")
+        await query.edit_message_text("Укажите новые реквизиты карты для выплаты:", reply_markup=exchange_inline_navigation("sell"))
         return SELL_CARD_INPUT
 
     if action != "create":
@@ -2948,14 +2965,14 @@ async def sell_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     draft = context.user_data.get("sell_draft")
     if not draft or not update.effective_user:
-        await query.edit_message_text("Сессия истекла. Начните продажу заново.")
+        await query.edit_message_text("Сессия истекла. Начните продажу заново.", reply_markup=exchange_inline_navigation("sell"))
         return CHOOSING
 
     network = draft["network"]
     deposit_info = ASTRAL_DEPOSIT_ADDRESSES.get(network)
     if not deposit_info or not deposit_info[0]:
         await query.edit_message_text(
-            "Ошибка: адрес приёма для выбранной сети временно не выдан. Заявка не создана."
+            "Ошибка: адрес приёма для выбранной сети временно не выдан. Заявка не создана.", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_FINAL_CONFIRM
 
@@ -3000,7 +3017,7 @@ async def sell_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"Перевод, отправленный в срок, принимается, даже если подтверждение сети завершится позже.\n\n"
         f"После перевода нажмите «Я отправил криптовалюту».",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
     )
 
     return SELL_DEPOSIT_WAIT
@@ -3019,20 +3036,20 @@ async def sell_sent_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     order_id = int(query.data.split(":", 1)[1])
     row = get_order_by_id(order_id)
     if not row or not update.effective_user or row[1] != update.effective_user.id or row[3] != "RUB":
-        await query.edit_message_text("Заявка не найдена.")
+        await query.edit_message_text("Заявка не найдена.", reply_markup=exchange_inline_navigation("sell"))
         return CHOOSING
     if row[8] == STATUS_EXPIRED or (row[8] == STATUS_PENDING and is_sell_order_expired(order_id)):
         await query.edit_message_text(
-            f"Срок отправки по заявке №{order_id} истёк. Статус: {STATUS_EXPIRED}."
+            f"Срок отправки по заявке №{order_id} истёк. Статус: {STATUS_EXPIRED}.", reply_markup=exchange_inline_navigation("sell")
         )
         return CHOOSING
     if row[8] != STATUS_PENDING:
-        await query.edit_message_text(f"Заявка №{order_id}. Статус: {row[8]}.")
+        await query.edit_message_text(f"Заявка №{order_id}. Статус: {row[8]}.", reply_markup=exchange_inline_navigation("sell"))
         return CHOOSING
 
     # row: (0:id, 1:telegram_id, 2:from_currency, 3:to_currency, 4:amount, 5:rate, 6:total, 7:wallet_address, ...)
     if not submit_pending_order(order_id, update.effective_user.id, "sell"):
-        await query.edit_message_text("Заявка больше не ожидает перевод. Откройте её для проверки статуса.")
+        await query.edit_message_text("Заявка больше не ожидает перевод. Откройте её для проверки статуса.", reply_markup=exchange_inline_navigation("sell"))
         return CHOOSING
 
     with get_conn() as conn:
@@ -3069,7 +3086,7 @@ async def sell_sent_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         f"Проверяем поступление <b>{row[4]:.6f} {row[2]}</b> в сети <b>{extra[0]}</b>.\n"
         f"После подтверждения начнётся выплата выбранным способом.",
         parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
     )
     return SELL_CHECKING_WAIT
 
@@ -3102,7 +3119,7 @@ async def sell_checking_actions_callback(update: Update, context: ContextTypes.D
         context.user_data["sell_txhash_order_id"] = order_id
         await query.edit_message_text(
             f"Отправьте хеш транзакции (TX Hash) по заявке <b>#{order_id}</b> одним сообщением:",
-            parse_mode="HTML",
+            parse_mode="HTML", reply_markup=exchange_inline_navigation("sell")
         )
         return SELL_TXHASH_INPUT
 
@@ -3120,7 +3137,7 @@ async def sell_txhash_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             if order_id else None
         )
     except ValueError as error:
-        await update.message.reply_text(str(error))
+        await update.message.reply_text(str(error), reply_markup=exchange_inline_navigation("sell"))
         return SELL_TXHASH_INPUT
 
     context.user_data.pop("sell_txhash_order_id", None)
@@ -3150,6 +3167,72 @@ async def sell_txhash_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     return CHOOSING
 
 
+def exchange_navigation_callback(mode, state):
+    async def navigate(update, context):
+        query = update.callback_query
+        if query.data == f"{mode}_menu":
+            return await show_menu(update, context)
+        await query.answer()
+        if not query.message or not await ensure_not_blocked(update):
+            return state
+        try:
+            await query.edit_message_reply_markup(reply_markup=None)
+        except TelegramError:
+            pass
+
+        if mode == "buy" and state not in (BUY_CURRENCY, BUY_PAYMENT_WAIT, BUY_RECEIPT_UPLOAD):
+            return await buy_back(update, context, state=state)
+        if mode == "sell":
+            return await sell_inline_back(update, context, state)
+        return await show_menu(update, context)
+    return navigate
+
+
+async def sell_inline_back(update, context, state):
+    message = update.effective_message
+    draft = context.user_data.get("sell_draft", {})
+    if state == SELL_NETWORK:
+        keyboard = [[InlineKeyboardButton(c, callback_data=f"sell_cur:{c}")] for c in ALLOWED_SELL_CRYPTO]
+        await message.reply_text("Какую криптовалюту хотите продать? Выберите вариант из списка.",
+                                 reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)))
+        return SELL_CURRENCY
+    if state == SELL_PAYMENT:
+        crypto = draft.get("currency")
+        if len(buy_network_options(crypto)) <= 1:
+            return await sell_inline_back(update, context, SELL_NETWORK)
+        await message.reply_text(f"Вы выбрали: {crypto}.\nВыберите сеть отправки:",
+                                 reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(exchange_network_keyboard(crypto, "sell"))))
+        return SELL_NETWORK
+    if state == SELL_AMOUNT_MODE:
+        return await sell_show_payment_methods(update, context)
+    if state == SELL_AMOUNT_INPUT:
+        return await sell_show_amount_mode(update, context)
+    if state == SELL_RATE_CONFIRM:
+        prompt = (
+            f"Введите сумму {draft.get('currency')}, которую хотите продать:"
+            if draft.get("amount_mode") == "crypto"
+            else "Введите желаемую сумму выплаты в рублях (RUB):"
+        )
+        await message.reply_text(prompt, reply_markup=exchange_inline_navigation("sell"))
+        return SELL_AMOUNT_INPUT
+    if state == SELL_CARD_INPUT:
+        return await sell_show_rate_confirm(update, context)
+    if state == SELL_CARD_CONFIRM:
+        await message.reply_text("Укажите реквизиты карты для выплаты:", reply_markup=exchange_inline_navigation("sell"))
+        return SELL_CARD_INPUT
+    if state == SELL_FINAL_CONFIRM:
+        if draft.get("payment_code") == "card" and draft.get("card_details"):
+            await show_sell_card_confirmation(message.reply_text, draft["card_details"])
+            return SELL_CARD_CONFIRM
+        return await sell_show_rate_confirm(update, context)
+    if state == SELL_TXHASH_INPUT and (order_id := context.user_data.get("sell_txhash_order_id")):
+        keyboard = [[InlineKeyboardButton("Отправить TX Hash", callback_data=f"sell_txhash:{order_id}")]]
+        await message.reply_text(f"Проверяем поступление по заявке #{order_id}.",
+                                 reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)))
+        return SELL_CHECKING_WAIT
+    return await show_menu(update, context)
+
+
 async def sell_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.effective_user:
         return CHOOSING
@@ -3175,7 +3258,7 @@ async def sell_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         await update.message.reply_text(
             f"Вы выбрали: <b>{crypto}</b>.\nВыберите сеть отправки:",
             parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
+            reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
         )
         context.user_data["sell_last_state"] = SELL_CURRENCY
         return SELL_NETWORK
@@ -3193,7 +3276,7 @@ async def sell_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             if draft.get("amount_mode") == "crypto"
             else "Введите желаемую сумму выплаты в рублях (RUB):"
         )
-        await update.message.reply_text(prompt)
+        await update.message.reply_text(prompt, reply_markup=exchange_inline_navigation("sell"))
         context.user_data["sell_last_state"] = SELL_AMOUNT_MODE
         return SELL_AMOUNT_INPUT
 
@@ -3202,7 +3285,7 @@ async def sell_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         return await sell_show_rate_confirm(update, context)
 
     if last_state == SELL_CARD_INPUT:
-        await update.message.reply_text("Укажите реквизиты карты для выплаты:")
+        await update.message.reply_text("Укажите реквизиты карты для выплаты:", reply_markup=exchange_inline_navigation("sell"))
         context.user_data["sell_last_state"] = SELL_RATE_CONFIRM
         return SELL_CARD_INPUT
 
@@ -4849,7 +4932,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if data == "ctx:continue_buy":
         draft = context.user_data.get("buy_draft")
         if not draft:
-            await query.edit_message_text("Черновик не найден. Начните заново из меню.")
+            await query.edit_message_text("Черновик не найден. Начните заново из меню.", reply_markup=exchange_inline_navigation("buy"))
             return CHOOSING
 
         # Включаем нижнюю клавиатуру навигации ("Назад" / "В меню")
@@ -4874,7 +4957,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             await query.edit_message_text(
                 f"Вы выбрали: <b>{crypto}</b>\nВыберите сеть для получения:",
                 parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard),
+                reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)),
             )
             return BUY_NETWORK
 
@@ -4907,7 +4990,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 f"Способ оплаты: <b>{method}</b>\n\n"
                 f"Какую сумму хотите указать?",
                 parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard),
+                reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)),
             )
             return BUY_AMOUNT_MODE
 
@@ -4919,7 +5002,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 if draft["amount_mode"] == "fiat"
                 else f"Введите количество {crypto}, которое хотите получить:"
             )
-            await query.edit_message_text(prompt)
+            await query.edit_message_text(prompt, reply_markup=exchange_inline_navigation("buy"))
             return BUY_AMOUNT_INPUT
 
         # 6. Адрес кошелька ещё не введён -> возвращаем на подтверждение расчёта
@@ -4939,7 +5022,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 f"Курс: <b>1 {crypto} = {draft['rate']:.2f} RUB</b>\n\n"
                 f"Подтвердите расчёт, чтобы продолжить.",
                 parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard),
+                reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)),
             )
             return BUY_RATE_CONFIRM
 
@@ -4962,7 +5045,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             f"Адрес получения: <code>{escape(draft['wallet'])}</code>\n\n"
             f"Подтвердите условия и создание заявки.",
             parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
+            reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(keyboard)),
         )
         return BUY_FINAL_CONFIRM
 
@@ -4973,7 +5056,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if data == "ctx:continue_sell":
         draft = context.user_data.get("sell_draft")
         if not draft:
-            await query.edit_message_text("Черновик продажи не найден. Начните заново из меню.")
+            await query.edit_message_text("Черновик продажи не найден. Начните заново из меню.", reply_markup=exchange_inline_navigation("sell"))
             return CHOOSING
 
         await context.bot.send_message(
@@ -4987,7 +5070,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             keyboard.append([InlineKeyboardButton("В меню", callback_data="sell_menu")])
             await query.edit_message_text(
                 "Какую криптовалюту хотите продать? Выберите вариант из списка.",
-                reply_markup=InlineKeyboardMarkup(keyboard),
+                reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
             )
             return SELL_CURRENCY
 
@@ -4996,7 +5079,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             await query.edit_message_text(
                 f"Вы выбрали: <b>{draft['currency']}</b>.\nВыберите сеть отправки:",
                 parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard),
+                reply_markup=exchange_inline_navigation("sell", InlineKeyboardMarkup(keyboard)),
             )
             return SELL_NETWORK
 
@@ -6106,96 +6189,119 @@ def main() -> None:
                 MessageHandler(filters.TEXT & ~filters.COMMAND, user_in_support_text),
             ],
             BUY_CURRENCY: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_CURRENCY), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_currency_selected, pattern=r"^buy_cur:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_NETWORK: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_NETWORK), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_network_selected, pattern=r"^buy_net:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_PAYMENT: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_PAYMENT), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_payment_selected, pattern=r"^buy_pay:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_AMOUNT_MODE: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_AMOUNT_MODE), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_amount_mode_selected, pattern=r"^buy_mode:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_AMOUNT_INPUT: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_AMOUNT_INPUT), pattern=r"^buy_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_amount_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_RATE_CONFIRM: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_RATE_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_rate_confirm, pattern=r"^buy_rate:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_WALLET_INPUT: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_WALLET_INPUT), pattern=r"^buy_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_wallet_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_WALLET_CONFIRM: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_WALLET_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_wallet_confirm, pattern=r"^buy_wallet:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_FINAL_CONFIRM: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_FINAL_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_final_create, pattern=r"^buy_final:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_PAYMENT_WAIT: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_PAYMENT_WAIT), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_paid_callback, pattern=r"^buy_paid:|^buy_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_RECEIPT_UPLOAD: [
+                CallbackQueryHandler(exchange_navigation_callback("buy", BUY_RECEIPT_UPLOAD), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_upload_receipt_callback, pattern=r"^buy_upload_receipt:\d+$"),
                 MessageHandler(filters.PHOTO | filters.Document.ALL, buy_receipt_upload),
                 CallbackQueryHandler(lambda u, c: show_menu(u, c), pattern=r"^buy_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             SELL_CURRENCY: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CURRENCY), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_currency_selected, pattern=r"^sell_cur:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_NETWORK: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_NETWORK), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_network_selected, pattern=r"^sell_net:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_PAYMENT: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_PAYMENT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_payment_selected, pattern=r"^sell_pay:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_AMOUNT_MODE: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_AMOUNT_MODE), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_amount_mode_selected, pattern=r"^sell_mode:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_AMOUNT_INPUT: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_AMOUNT_INPUT), pattern=r"^sell_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_amount_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_RATE_CONFIRM: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_RATE_CONFIRM), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_rate_confirm, pattern=r"^sell_rate:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_CARD_INPUT: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CARD_INPUT), pattern=r"^sell_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_card_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_CARD_CONFIRM: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CARD_CONFIRM), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_card_confirm, pattern=r"^sell_card:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_FINAL_CONFIRM: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_FINAL_CONFIRM), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_final_create, pattern=r"^sell_final:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_DEPOSIT_WAIT: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_DEPOSIT_WAIT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_sent_callback, pattern=r"^sell_sent:\d+$|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_CHECKING_WAIT: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CHECKING_WAIT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_checking_actions_callback, pattern=r"^sell_txhash:\d+$|^sell_my_orders$|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_TXHASH_INPUT: [
+                CallbackQueryHandler(exchange_navigation_callback("sell", SELL_TXHASH_INPUT), pattern=r"^sell_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_txhash_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
