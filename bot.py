@@ -80,6 +80,34 @@ def buy_network_keyboard(currency):
 
 PAYMENT_METHODS = ["СБП", "Карта РФ", "Карта Мир"]
 
+BUY_PAYMENT_EMOJI = {
+    "СБП": "5438465943007176414",
+    "Карта РФ": "5438153024574888830",
+    "Карта Мир": "5436162594996009488",
+}
+
+
+def buy_payment_keyboard(include_menu=True, with_icons=True):
+    rows = [[InlineKeyboardButton(
+        method,
+        callback_data=f"buy_pay:{method}",
+        api_kwargs={"icon_custom_emoji_id": BUY_PAYMENT_EMOJI[method]} if with_icons else None,
+    )] for method in PAYMENT_METHODS]
+    if include_menu:
+        rows.append([InlineKeyboardButton("В меню", callback_data="buy_menu")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def send_buy_payment_keyboard(send, text, *, include_menu=True):
+    try:
+        await send(text, parse_mode="HTML", reply_markup=buy_payment_keyboard(include_menu))
+    except BadRequest as exc:
+        # Keep payment selection usable if Telegram rejects custom icons.
+        if "message is not modified" in str(exc).casefold():
+            return
+        await send(text, parse_mode="HTML", reply_markup=buy_payment_keyboard(include_menu, with_icons=False))
+
+
 SELL_METHOD_CARD = "Перевод на карту"
 SELL_METHOD_QR = "Наличные по QR-коду в банкомате"
 SELL_PAYMENT_METHODS = [SELL_METHOD_CARD, SELL_METHOD_QR]
@@ -1655,13 +1683,12 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     elif current_state == BUY_AMOUNT_MODE:
         context.user_data["buy_last_state"] = BUY_PAYMENT
-        keyboard = [[InlineKeyboardButton(method, callback_data=f"buy_pay:{method}")] for method in PAYMENT_METHODS]
-        await update.message.reply_text(
+        await send_buy_payment_keyboard(
+            update.message.reply_text,
             f"Вы покупаете: <b>{draft.get('currency')}</b>\n"
             f"Сеть получения: <b>{draft.get('network')}</b>\n"
             f"Выберите способ оплаты:",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard)
+            include_menu=False
         )
         return BUY_PAYMENT
 
@@ -2139,21 +2166,14 @@ async def buy_choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE,
     crypto = draft.get("currency")
     network = draft.get("network")
     
-    keyboard = []
-    for method in PAYMENT_METHODS:
-        keyboard.append([InlineKeyboardButton(method, callback_data=f"buy_pay:{method}")])
-    keyboard.append([InlineKeyboardButton("В меню", callback_data="buy_menu")])
-    
     text = (
         f"Вы покупаете: <b>{crypto}</b>\n"
         f"Сеть получения: <b>{network}</b>\n"
         f"Выберите способ оплаты."
     )
     
-    if query:
-        await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
-    else:
-        await update.message.reply_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+    send = query.edit_message_text if query else update.message.reply_text
+    await send_buy_payment_keyboard(send, text)
     return BUY_PAYMENT
 
 async def buy_payment_selected(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -4845,14 +4865,11 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         # 3. Способ оплаты ещё не выбран
         if "payment_method" not in draft:
             context.user_data["buy_last_state"] = BUY_NETWORK
-            keyboard = [[InlineKeyboardButton(m, callback_data=f"buy_pay:{m}")] for m in PAYMENT_METHODS]
-            keyboard.append([InlineKeyboardButton("В меню", callback_data="buy_menu")])
-            await query.edit_message_text(
-                f"Вы покупаете: <b>{crypto}</b>\n"
+            await send_buy_payment_keyboard(
+                query.edit_message_text,
+                f"Вы покупаете: <b>{crypto}</b>.\n"
                 f"Сеть получения: <b>{network}</b>\n"
-                f"Выберите способ оплаты.",
-                parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard),
+                "Выберите способ оплаты.",
             )
             return BUY_PAYMENT
 
