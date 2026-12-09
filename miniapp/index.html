@@ -434,6 +434,35 @@
         .asset-choice[aria-pressed="true"] { background:#9d4edd24; }
         .asset-symbol { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#9d4edd24; color:var(--accent-hover); }
         .asset-rate { color:var(--text-muted); font-size:12px; }
+
+        /* Keep the expanded asset picker inside the calculator layout on narrow screens. */
+        .estimate-row:has(.estimate-unit .asset-picker[open]) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .estimate-row .estimate-unit:has(.asset-picker[open]) {
+            width: 100%;
+        }
+        .estimate-row .asset-picker[open] {
+            width: 100%;
+        }
+        .asset-choice {
+            min-width: 0;
+            grid-template-columns: 30px minmax(0, 1fr) minmax(0, auto);
+        }
+        .asset-choice > strong {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .asset-choice .asset-rate {
+            min-width: 0;
+            text-align: right;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+        .estimate-row .estimate-unit > .asset-picker { max-width: 100%; }
+
         #language-toggle { position:absolute; top:-3px; left:calc(50% + min(22vw, 110px) - 2px); transform:translateX(-50%); margin:0; min-width:44px; min-height:36px; border-radius:12px; }
         #tab-home:not(.active) #language-toggle { display:none; }
         .exchange-estimate { display:grid; gap:9px; }
