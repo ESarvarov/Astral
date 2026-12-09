@@ -25,6 +25,7 @@ from telegram import ReplyKeyboardMarkup, ReplyKeyboardRemove, Update, WebAppInf
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
     ApplicationBuilder,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -3770,6 +3771,13 @@ async def swap_order_overview(update, context, draft):
 
 
 LEGACY_MENU_LABELS = ("Купить криптовалюту", "Продать криптовалюту", LEGACY_BUTTON_SWAP)
+CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + (
+    BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, BUTTON_CABINET,
+    BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
+    BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню",
+    BUTTON_HOW_TO_EXCHANGE, BUTTON_ABOUT, BUTTON_FAVORITES, BUTTON_MY_TICKETS,
+    BUTTON_NOTIFICATION_SETTINGS, BUTTON_LANGUAGE, BUTTON_EXCHANGE_RULES, BUTTON_SHARE,
+)
 STALE_EXCHANGE_CALLBACK = (
     r"^(?:buy_(?:cur|net|pay|mode|rate|wallet|final|paid|upload_receipt):|buy_menu$|"
     r"sell_(?:cur|net|pay|mode|rate|card|final|sent|txhash):|sell_(?:menu|my_orders)$|"
@@ -4039,13 +4047,17 @@ async def user_in_support_media(update: Update, context: ContextTypes.DEFAULT_TY
     if not update.message or not update.effective_user:
         return USER_IN_SUPPORT
 
+    user_id = update.effective_user.id
+    if not get_ticket(user_id):
+        return await show_menu(update, context, preface="Обращение завершено.\n\n")
+
     sent = await notify_admins_user_media(context, update)
     if sent:
         await update.message.reply_text("QR-код / файл передан администратору.")
+    elif not get_ticket(user_id):
+        return await show_menu(update, context, preface="Обращение завершено.\n\n")
     else:
-        await update.message.reply_text(
-            "Не удалось передать файл: обращение закрыто или оператор недоступен."
-        )
+        await update.message.reply_text("Не удалось передать файл. Попробуйте позже.")
     return USER_IN_SUPPORT
 
 async def user_in_support_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -4062,13 +4074,19 @@ async def user_in_support_text(update: Update, context: ContextTypes.DEFAULT_TYP
     if text == BUTTON_SUPPORT:
         return await support(update, context)
 
+    user_id = update.effective_user.id
+    if not get_ticket(user_id):
+        if text in CLIENT_MENU_LABELS or text in (BUTTON_AML, LEGACY_BUTTON_AML, BUTTON_CANCEL):
+            return await handle_menu_buttons(update, context)
+        return await show_menu(update, context, preface="Обращение завершено.\n\n")
+
     sent = await notify_admins_user_message(context, update.effective_user, text)
     if sent:
         await update.message.reply_text("Сообщение передано в поддержку.")
+    elif not get_ticket(user_id):
+        return await show_menu(update, context, preface="Обращение завершено.\n\n")
     else:
-        await update.message.reply_text(
-            "Администратор закрыл обращение или недоступен. Нажмите «Чистка» для нового запроса."
-        )
+        await update.message.reply_text("Не удалось передать сообщение администратору. Попробуйте позже.")
     return USER_IN_SUPPORT
 
 
@@ -5354,7 +5372,7 @@ async def admin_menu_router(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             "Вы вышли из админки.",
             reply_markup=main_menu_keyboard(update.effective_user.id),
         )
-        return ConversationHandler.END
+        raise ApplicationHandlerStop(ConversationHandler.END)
     if text == BUTTON_A_ORDERS:
         await update.message.reply_text(format_recent_orders_broadcast(25))
         return A_MENU
@@ -5735,16 +5753,23 @@ async def admin_reply_to_user(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not update.message or not update.message.text or not update.effective_user:
         return A_REPLY_TO_USER
     text = update.message.text.strip()
-    if text == "/exit_dialog":
-        return await admin_exit_dialog(update, context)
+    if not is_admin(update.effective_user.id):
+        return ConversationHandler.END
+    if text == BUTTON_A_EXIT:
+        return await admin_menu_router(update, context)
 
     ticket = find_ticket_by_admin(update.effective_user.id)
     if not ticket:
+        if text in CLIENT_MENU_LABELS or text in (BUTTON_AML, LEGACY_BUTTON_AML):
+            return ConversationHandler.END
+        state = await admin_route_if_panel_button(update, context)
+        if state is not None:
+            raise ApplicationHandlerStop(state)
         await update.message.reply_text(
-            "Нет активного диалога. Откройте /admin и нажмите кнопку тикета заново.",
-            reply_markup=exit_dialog_keyboard(),
+            "Нет активного диалога. Выберите обращение в админ-панели.",
+            reply_markup=admin_menu_keyboard(),
         )
-        return A_MENU
+        raise ApplicationHandlerStop(A_MENU)
 
     target_user_id = ticket[0]
     try:
@@ -5767,13 +5792,13 @@ async def admin_reply_to_user(update: Update, context: ContextTypes.DEFAULT_TYPE
                 f"Пользователь {target_user_id} заблокировал бота. Диалог автоматически закрыт.",
                 reply_markup=admin_menu_keyboard(),
             )
-            return A_MENU
+            raise ApplicationHandlerStop(A_MENU)
         else:
             await update.message.reply_text(
                 f"Не удалось доставить: {exc}",
                 reply_markup=exit_dialog_keyboard(),
             )
-    return A_REPLY_TO_USER
+    raise ApplicationHandlerStop(A_REPLY_TO_USER)
 
 
 async def admin_exit_dialog(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -5955,8 +5980,10 @@ def main() -> None:
         )
 
     # --- Админ-диалог ---
+    dialog_exit_handler = CallbackQueryHandler(dialog_exit_callback, pattern=r"^dialog:exit$")
     admin_conv = ConversationHandler(
         entry_points=[
+            dialog_exit_handler,
             CommandHandler("admin", admin_entry),
             CallbackQueryHandler(ticket_start_callback, pattern=r"^ticket:\d+$"),
             CallbackQueryHandler(admin_sell_status_callback, pattern=r"^sa:\d+:QR_TIME$"),
@@ -5994,6 +6021,7 @@ def main() -> None:
             ],
         },
         fallbacks=[
+            dialog_exit_handler,
             CommandHandler("cancel", admin_cancel),
             CommandHandler("exit_dialog", admin_exit_dialog),
         ],
@@ -6002,20 +6030,13 @@ def main() -> None:
     )
 
     # --- Пользовательский диалог ---
-    menu_labels = LEGACY_MENU_LABELS + (
-        BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, BUTTON_CABINET,
-        BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
-        BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню",
-        BUTTON_HOW_TO_EXCHANGE, BUTTON_ABOUT, BUTTON_FAVORITES, BUTTON_MY_TICKETS,
-        BUTTON_NOTIFICATION_SETTINGS, BUTTON_LANGUAGE, BUTTON_EXCHANGE_RULES, BUTTON_SHARE,
-    )
     conv_handler = ConversationHandler(
         entry_points=[
             CommandHandler("start", start),
             MessageHandler(menu_button_filter((BUTTON_AML, LEGACY_BUTTON_AML)), aml_start),
             MessageHandler(menu_button_filter((BUTTON_SWAP,)), start_test_swap),
             CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:resume$"),
-            MessageHandler(menu_button_filter(menu_labels), refresh_exchange_menu),
+            MessageHandler(menu_button_filter(CLIENT_MENU_LABELS), refresh_exchange_menu),
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
         ],
         states={
@@ -6193,12 +6214,6 @@ def main() -> None:
 
     application.add_handler(admin_conv, group=-1)
     application.add_handler(conv_handler, group=0)
-
-    # --- Inline-кнопка «Завершить диалог» — вне ConversationHandler ---
-    application.add_handler(
-        CallbackQueryHandler(dialog_exit_callback, pattern=r"^dialog:exit$"),
-        group=1,
-    )
 
     application.add_handler(
         CallbackQueryHandler(admin_purchase_status_callback, pattern=r"^pa:\d+:[A-Z]+$"),

@@ -129,6 +129,8 @@ class TelegramStub(BaseRequest):
             result = {"message_id": 1000 + len(self.sent), "date": 1796214600,
                       "chat": {"id": params["chat_id"], "type": "private", "first_name": "Tester"},
                       "text": params["text"], "from": sender}
+        elif endpoint in ("answerCallbackQuery", "editMessageText"):
+            result = True
         else:
             raise AssertionError(f"Unexpected Telegram call: {endpoint}")
         return 200, json.dumps({"ok": True, "result": result}).encode()
@@ -156,6 +158,7 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
         connect = bot.sqlite3.connect
 
         def connect_test_db(*args, **kwargs):
+            kwargs["check_same_thread"] = False
             connection = connect(*args, **kwargs)
             self.addCleanup(connection.close)
             return connection
@@ -184,6 +187,66 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
                         "chat": {"id": user if kind == "private" else -100, "type": kind},
                         "from": {"id": user, "is_bot": False, "first_name": "Tester"}},
         }, self.app.bot))
+
+    async def press(self, data, *, user):
+        self.counter += 1
+        await self.app.process_update(Update.de_json({
+            "update_id": self.counter,
+            "callback_query": {
+                "id": str(self.counter), "chat_instance": str(user), "data": data,
+                "from": {"id": user, "is_bot": False, "first_name": "Tester"},
+                "message": {"message_id": 990, "date": 1796214600,
+                            "chat": {"id": user, "type": "private"}},
+            },
+        }, self.app.bot))
+
+    async def test_aml_after_support_ticket_closes_outside_telegram(self):
+        await self.send(bot.BUTTON_AML)
+        await self.send(bot.BUTTON_AML_MENU)
+        bot.create_ticket(100, 200)
+        await self.send("Вопрос оператору")
+        self.assertIn("Сообщение передано", self.telegram.sent[-1]["text"])
+
+        # The Mini App removes the ticket in SQLite without changing Telegram state.
+        bot.close_ticket(100)
+        offset = len(self.telegram.sent)
+        await self.send(bot.BUTTON_AML)
+        self.assertEqual(len(self.telegram.sent), offset + 1)
+        self.assertIn("Отправьте адрес", self.telegram.sent[-1]["text"])
+        await self.send("invalid")
+        await self.telegram.await_message("Адрес не распознан")
+
+    async def test_admin_reply_is_not_relayed_back_after_self_ticket(self):
+        await self.send(bot.BUTTON_AML)
+        await self.send(bot.BUTTON_AML_MENU)
+        bot.create_ticket(100, 100)
+        await self.send("Вопрос оператору")
+        with patch.object(bot, "is_admin", return_value=True):
+            await self.press("ticket:100", user=100)
+            offset = len(self.telegram.sent)
+            await self.send("Ответ оператора")
+            replies = self.telegram.sent[offset:]
+            self.assertEqual(len(replies), 2)
+            self.assertIn("Сообщение от поддержки", replies[0]["text"])
+            self.assertIn("Отправлено пользователю", replies[1]["text"])
+
+            bot.close_ticket(100)
+            offset = len(self.telegram.sent)
+            await self.send(bot.BUTTON_A_EXIT)
+            self.assertEqual(len(self.telegram.sent), offset + 1)
+            self.assertIn("Вы вышли из админки", self.telegram.sent[-1]["text"])
+            await self.send(bot.BUTTON_AML)
+            self.assertIn("Отправьте адрес", self.telegram.sent[-1]["text"])
+
+    async def test_admin_inline_close_returns_to_panel(self):
+        bot.create_ticket(100, 200)
+        with patch.object(bot, "is_admin", return_value=True):
+            await self.press("ticket:100", user=200)
+            await self.press("dialog:exit", user=200)
+            self.assertIsNone(bot.get_ticket(100))
+            self.assertIn("Возврат в админ-панель", self.telegram.sent[-1]["text"])
+            await self.send(bot.BUTTON_A_EXIT, user=200)
+            self.assertIn("Вы вышли из админки", self.telegram.sent[-1]["text"])
 
     async def test_menu_to_result_retry_and_back(self):
         gate = asyncio.Event()
