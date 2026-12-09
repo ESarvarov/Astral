@@ -79,6 +79,30 @@ def buy_network_keyboard(currency):
     return exchange_network_keyboard(currency, "buy")
 
 
+BUY_CURRENCY_EMOJI = {'BTC': '5247166952887069627', 'ETH': '5244496526906013220', 'USDT': '5246771291909828064', 'TON': '5246865394643285867', 'SOL': '5246992620164525537'}
+
+
+def buy_currency_keyboard(*, with_icons=True):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(
+            currency,
+            callback_data=f"buy_cur:{currency}",
+            api_kwargs={"icon_custom_emoji_id": BUY_CURRENCY_EMOJI[currency]} if with_icons else None,
+        )]
+        for currency in ALLOWED_BUY_CRYPTO
+    ])
+
+
+async def send_buy_currency_keyboard(send):
+    text = "Какую криптовалюту хотите купить? Выберите вариант из списка."
+    try:
+        await send(text, reply_markup=buy_currency_keyboard())
+    except BadRequest as exc:
+        if "message is not modified" in str(exc).casefold():
+            return
+        await send(text, reply_markup=buy_currency_keyboard(with_icons=False))
+
+
 PAYMENT_METHODS = ["СБП", "Карта РФ", "Карта Мир"]
 
 BUY_PAYMENT_EMOJI = {
@@ -1642,22 +1666,14 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if current_state is None or current_state == BUY_CURRENCY:
         if current_state == BUY_CURRENCY and "currency" in draft:
             context.user_data.pop("buy_last_state", None)
-            keyboard = [[InlineKeyboardButton(c, callback_data=f"buy_cur:{c}")] for c in ALLOWED_BUY_CRYPTO]
-            await update.message.reply_text(
-                "Какую криптовалюту хотите купить? Выберите вариант из списка.",
-                reply_markup=InlineKeyboardMarkup(keyboard)
-            )
+            await send_buy_currency_keyboard(update.message.reply_text)
             return BUY_CURRENCY
 
         return await show_menu(update, context, preface="Возврат в меню. Черновик сохранён.\n")
 
     if current_state == BUY_NETWORK:
         context.user_data.pop("buy_last_state", None)
-        keyboard = [[InlineKeyboardButton(c, callback_data=f"buy_cur:{c}")] for c in ALLOWED_BUY_CRYPTO]
-        await update.message.reply_text(
-            "Какую криптовалюту хотите купить? Выберите вариант из списка.",
-            reply_markup=InlineKeyboardMarkup(keyboard)
-        )
+        await send_buy_currency_keyboard(update.message.reply_text)
         return BUY_CURRENCY
 
     elif current_state == BUY_PAYMENT:
@@ -1675,11 +1691,7 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         else:
             # Без рекурсии: сразу отдаём экран выбора валюты
             context.user_data.pop("buy_last_state", None)
-            keyboard = [[InlineKeyboardButton(c, callback_data=f"buy_cur:{c}")] for c in ALLOWED_BUY_CRYPTO]
-            await update.message.reply_text(
-                "Какую криптовалюту хотите купить? Выберите вариант из списка.",
-                reply_markup=InlineKeyboardMarkup(keyboard)
-            )
+            await send_buy_currency_keyboard(update.message.reply_text)
             return BUY_CURRENCY
 
     elif current_state == BUY_AMOUNT_MODE:
@@ -2102,15 +2114,7 @@ async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         reply_markup=buy_navigation_keyboard()
     )
     
-    keyboard = []
-    for crypto in ALLOWED_BUY_CRYPTO:
-        keyboard.append([InlineKeyboardButton(crypto, callback_data=f"buy_cur:{crypto}")])
-    
-    # Убираем "В меню" из inline-кнопок, так как теперь есть нижняя кнопка
-    await message.reply_text(
-        "Какую криптовалюту хотите купить? Выберите вариант из списка.",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
+    await send_buy_currency_keyboard(message.reply_text)
     return BUY_CURRENCY
 
 async def buy_currency_selected(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -4858,11 +4862,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         # 1. Валюта ещё не выбрана
         if "currency" not in draft:
             context.user_data.pop("buy_last_state", None)
-            keyboard = [[InlineKeyboardButton(c, callback_data=f"buy_cur:{c}")] for c in ALLOWED_BUY_CRYPTO]
-            await query.edit_message_text(
-                "Какую криптовалюту хотите купить? Выберите вариант из списка.",
-                reply_markup=InlineKeyboardMarkup(keyboard),
-            )
+            await send_buy_currency_keyboard(query.edit_message_text)
             return BUY_CURRENCY
 
         crypto = draft["currency"]
