@@ -266,6 +266,20 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(keyboard_message_id, self.telegram.deleted)
             self.assertIn(bot.BUTTON_BUY, [b["text"] for row in self.telegram.sent[-1]["reply_markup"]["keyboard"] for b in row])
 
+    async def test_swap_reply_keyboard_navigates_and_restores_menu(self):
+        for action in (bot.BUTTON_BACK, bot.BUTTON_BACK_TO_MENU):
+            before = len(self.telegram.sent)
+            await self.send(bot.BUTTON_SWAP)
+            keyboard = self.telegram.sent[before]["reply_markup"]["keyboard"]
+            self.assertEqual([[button["text"] for button in row] for row in keyboard],
+                             [[bot.BUTTON_BACK, bot.BUTTON_BACK_TO_MENU]])
+            keyboard_id = 1001 + before
+            self.assertNotIn(keyboard_id, self.telegram.deleted)
+            await self.send(action)
+            self.assertIn(keyboard_id, self.telegram.deleted)
+            keyboard = self.telegram.sent[-1]["reply_markup"]["keyboard"]
+            self.assertIn(bot.BUTTON_SWAP, [button["text"] for row in keyboard for button in row])
+
     async def test_main_menu_stays_usable_inside_exchange_steps(self):
         await self.send(bot.BUTTON_BUY)
         await self.telegram.await_message("Какую криптовалюту хотите купить")

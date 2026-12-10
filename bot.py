@@ -3832,6 +3832,7 @@ async def resume_test_swap(update, context, draft):
             else:
                 await update.message.reply_text(str(error))
             return CHOOSING
+    await show_exchange_keyboard(context, update.effective_chat.id, "Тестовый Swap")
     draft.paused = False
     return await render_swap(update, context)
 
@@ -3933,7 +3934,7 @@ async def select_main_menu_section(update: Update, context: ContextTypes.DEFAULT
     chat_id = update.effective_chat.id
     await clear_exchange_screen(context, chat_id)
     state = await handle_menu_buttons(update, context)
-    if state not in (BUY_CURRENCY, SELL_CURRENCY):
+    if state not in (BUY_CURRENCY, SELL_CURRENCY) and update.message.text.strip() != BUTTON_SWAP:
         await clear_exchange_keyboard(context, chat_id)
     return state
 
@@ -4027,6 +4028,16 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
     if text == "Пополнить":
         await update.message.reply_text("Действие пока недоступно.")
         return CHOOSING
+
+    swap = context.user_data.get("swap_draft")
+    if swap and not swap.paused and text in (BUTTON_BACK, BUTTON_BACK_TO_MENU):
+        action = "back" if text == BUTTON_BACK else "menu"
+        if action == "back" and swap.stage in ("deposit", "checking", "processing", "completed", "manual"):
+            action = "menu"
+        swap.select(swap_adapter, action, update.effective_user.id)
+        if swap.paused:
+            return await show_menu(update, context)
+        return await render_swap(update, context)
 
     if text in (BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню"):
         return await show_menu(update, context)
