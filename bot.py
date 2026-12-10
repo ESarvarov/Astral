@@ -20,7 +20,7 @@ from wallet_address import valid_currency_address, valid_wallet_address
 
 import requests
 from dotenv import load_dotenv
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton
+from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton
 from telegram import ReplyKeyboardMarkup, ReplyKeyboardRemove, Update, WebAppInfo
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
@@ -3852,10 +3852,15 @@ async def render_swap(update, context, note=""):
     text = "ТЕСТОВЫЙ SWAP. Не отправляйте реальные средства.\n\n" + text
     revision = uuid4().int
     context.user_data["swap_revision"] = revision
-    markup = InlineKeyboardMarkup([
+    rows = [
         [InlineKeyboardButton(label, callback_data=f"swap:{revision}:{action}")]
         for label, action in actions
-    ])
+    ]
+    if draft.stage == "address":
+        rows.insert(0, [InlineKeyboardButton(
+            "Скопировать адрес", copy_text=CopyTextButton(text=TEST_SWAP_DESTINATION),
+        )])
+    markup = InlineKeyboardMarkup(rows)
     if note:
         text = f"{note}\n\n{text}"
     if update.callback_query:

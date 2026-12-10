@@ -278,6 +278,9 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
         await self.send("invalid")
         self.assertIn("Проверьте адрес", self.telegram.sent[-1]["text"])
         self.assertIn(DESTINATION, self.telegram.sent[-1]["text"])
+        copied = self.telegram.sent[-1]["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(copied["text"], "Скопировать адрес")
+        self.assertEqual(copied["copy_text"], {"text": DESTINATION})
         await self.send(DESTINATION)
         self.assertEqual(draft.stage, "verify")
         self.assertIn("Проверьте адрес получения", self.telegram.sent[-1]["text"])
