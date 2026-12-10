@@ -6387,7 +6387,7 @@ def main() -> None:
                 CommandHandler("set_support_contact", set_setting),
                 CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
                 CallbackQueryHandler(context_callback, pattern=r"^ctx:"),
-                CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:[a-z0-9]+$"),
+                CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:[a-z0-9_]+$"),
                 CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
                 MessageHandler(filters.PHOTO | filters.Document.ALL, handle_user_media_in_choosing),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, handle_menu_buttons),

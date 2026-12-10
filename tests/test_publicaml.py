@@ -285,6 +285,33 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(draft.stage, "verify")
         self.assertIn("Проверьте адрес получения", self.telegram.sent[-1]["text"])
 
+    async def test_swap_tx_hash_button_enters_input_and_records_hash(self):
+        from decimal import Decimal
+        from swap_test_adapter import DESTINATION, ROUTE, TestSwapAdapter
+
+        adapter = TestSwapAdapter()
+        draft = bot.SwapDraft()
+        draft.selection = [ROUTE.source, ROUTE.source_network, ROUTE.target, ROUTE.target_network]
+        draft.quote = adapter.quote(ROUTE, "send", Decimal("10"))
+        draft.order = adapter.create_order(100, ROUTE, draft.quote, DESTINATION)
+        draft.stage = "checking"
+        self.app.user_data[100]["swap_draft"] = draft
+        with patch.object(bot, "swap_adapter", adapter):
+            await self.send(bot.BUTTON_SWAP)
+            rows = self.telegram.sent[-1]["reply_markup"]["inline_keyboard"]
+            button = next(b for row in rows for b in row if b["text"] == "Отправить TX Hash")
+            before = len(self.telegram.sent)
+            await self.press(button["callback_data"], user=100)
+            self.assertEqual(draft.stage, "tx_hash")
+            self.assertEqual(len(self.telegram.sent), before)
+            await self.send("invalid")
+            self.assertEqual(draft.stage, "tx_hash")
+            self.assertIn("TEST-IN-123", self.telegram.sent[-1]["text"])
+            await self.send("TEST-IN-123")
+            self.assertEqual(draft.stage, "checking")
+            self.assertEqual(adapter.orders[draft.order[0]].supplied_hash, "TEST-IN-123")
+            self.assertIn("Проверяем поступление", self.telegram.sent[-1]["text"])
+
     async def test_swap_reply_keyboard_navigates_and_restores_menu(self):
         for action in (bot.BUTTON_BACK, bot.BUTTON_BACK_TO_MENU):
             before = len(self.telegram.sent)
