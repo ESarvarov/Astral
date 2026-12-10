@@ -719,6 +719,8 @@
 
         <div class="card" style="margin-top: 16px;">
             <div class="profile-list">
+                <button type="button" class="detail-dismiss" onclick="showAccountPanel('cabinet')">Личный кабинет</button>
+                <button type="button" class="detail-dismiss" onclick="openAccountWallet('settings')">Мой кошелёк</button>
                 <button type="button" class="detail-dismiss" onclick="showExchangeInfo()">Условия обмена</button>
                 <button type="button" class="detail-dismiss" onclick="showAbout()">О сервисе</button>
                 <button type="button" class="detail-dismiss" onclick="openSupportChat()">Техническая поддержка</button>
@@ -734,23 +736,23 @@
             <h1>Личный кабинет</h1>
             <div class="card profile-list">
                 <button type="button" class="detail-dismiss" onclick="openCabinetOrders()">Мои заявки</button>
-                <button type="button" class="detail-dismiss" onclick="showAccountPanel('wallet')">Ваш кошелёк</button>
+                <button type="button" class="detail-dismiss" onclick="openAccountWallet('cabinet')">Мой кошелёк</button>
                 <button type="button" class="detail-dismiss" onclick="showAccountPanel('terms')">Условия программы</button>
             </div>
             <button type="button" class="detail-dismiss" onclick="showAccountPanel('settings')">Назад в настройки</button>
         </section>
 
         <section id="profile-wallet" class="account-panel" hidden>
-            <h1>Ваш кошелёк</h1>
+            <h1>Мой кошелёк</h1>
             <div class="card profile-list">
                 <p>Не удалось загрузить данные кошелька. Попробуйте открыть кошелёк позже.</p>
                 <button type="button" class="btn" onclick="showAccountPanel('withdraw')">Вывод средств</button>
-                <button type="button" class="detail-dismiss" onclick="showDetails('Ваш кошелёк', ['Пополнение кошелька пока недоступно.'])">Пополнить</button>
+                <button type="button" class="detail-dismiss" onclick="showDetails('Мой кошелёк', ['Пополнение кошелька пока недоступно.'])">Пополнить</button>
                 <button type="button" class="detail-dismiss" onclick="goToExchange('buy')">Купить</button>
                 <button type="button" class="detail-dismiss" onclick="goToExchange('sell')">Продать</button>
                 <button type="button" class="detail-dismiss" onclick="goToExchange('swap')">Обменять</button>
             </div>
-            <button type="button" class="detail-dismiss" onclick="showAccountPanel('cabinet')">Назад в личный кабинет</button>
+            <button id="wallet-back" type="button" class="detail-dismiss" onclick="showAccountPanel(walletBackPanel)">Назад в личный кабинет</button>
         </section>
 
         <section id="profile-withdraw" class="account-panel" hidden>
@@ -984,6 +986,15 @@
             } catch {
                 rates.textContent = 'Не удалось загрузить комиссии. Откройте раздел «Чистка» ещё раз, чтобы повторить.';
             }
+        }
+
+        let walletBackPanel = 'cabinet';
+
+        function openAccountWallet(from) {
+            walletBackPanel = from;
+            document.getElementById('wallet-back').textContent =
+                from === 'settings' ? 'Назад в настройки' : 'Назад в личный кабинет';
+            showAccountPanel('wallet');
         }
 
         function showAccountPanel(name) {
@@ -1758,6 +1769,6 @@
 
 <script src="/static/exchange-wizard.js?v=rate-actions-1"></script>
 <script src="/static/swap-wizard.js?v=rate-actions-1"></script>
-<script src="/static/language.js?v=account-1"></script>
+<script src="/static/language.js?v=account-2"></script>
 </body>
 </html>

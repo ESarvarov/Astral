@@ -17,7 +17,7 @@
 Заявки|Orders
 Мои заявки|My orders
 Личный кабинет|Account
-Ваш кошелёк|Your wallet
+Мой кошелёк|My wallet
 Условия программы|Program terms
 Назад в настройки|Back to settings
 Назад в личный кабинет|Back to account
