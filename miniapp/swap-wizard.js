@@ -31,7 +31,7 @@ const startSwap = (() => {
             input.maxLength = 128;
             input.inputMode = stage === 'amount' ? 'decimal' : 'text';
             input.autocomplete = 'off';
-            input.placeholder = stage === 'amount' ? '0' : stage === 'tx_hash' ? 'TEST-IN-123' : screen.example;
+            input.placeholder = stage === 'amount' ? '0' : stage === 'tx_hash' ? '64 символа (0–9, A–F)' : screen.example;
             controls.append(input);
             if (screen.example) button('Вставить тестовый адрес', () => { input.value = screen.example; });
             const submit = () => send('enter', input.value);

@@ -16,6 +16,9 @@
 Продажа криптовалюты|Sell cryptocurrency
 Заявки|Orders
 Мои заявки|My orders
+64 символа (0–9, A–F)|64 characters (0–9, A–F)
+Отправьте TX Hash из 64 символов (0–9, A–F), без префикса 0x. Сам хеш не подтверждает поступление.|Enter a 64-character TX hash (0–9, A–F) without the 0x prefix. A hash alone does not confirm receipt.
+Введите TX Hash из 64 символов: цифры 0–9 и латинские буквы A–F, без префикса 0x.|Enter a 64-character TX hash using 0–9 and A–F, without the 0x prefix.
 Личный кабинет|Account
 Мой кошелёк|My wallet
 Условия программы|Program terms

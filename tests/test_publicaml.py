@@ -304,12 +304,14 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             await self.press(button["callback_data"], user=100)
             self.assertEqual(draft.stage, "tx_hash")
             self.assertEqual(len(self.telegram.sent), before)
-            await self.send("invalid")
-            self.assertEqual(draft.stage, "tx_hash")
-            self.assertIn("TEST-IN-123", self.telegram.sent[-1]["text"])
-            await self.send("TEST-IN-123")
+            for invalid in ("TEST-IN-123", "a" * 63, "g" * 64, "0x" + "a" * 64, "а" * 64):
+                await self.send(invalid)
+                self.assertEqual(draft.stage, "tx_hash")
+                self.assertIn("64 символов", self.telegram.sent[-1]["text"])
+            valid = "0123456789aBcDeF" * 4
+            await self.send(valid)
             self.assertEqual(draft.stage, "checking")
-            self.assertEqual(adapter.orders[draft.order[0]].supplied_hash, "TEST-IN-123")
+            self.assertEqual(adapter.orders[draft.order[0]].supplied_hash, valid)
             self.assertIn("Проверяем поступление", self.telegram.sent[-1]["text"])
 
     async def test_swap_reply_keyboard_navigates_and_restores_menu(self):

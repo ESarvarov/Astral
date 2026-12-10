@@ -75,8 +75,8 @@ class TestSwapAdapter:
 
     def submit_tx_hash(self, owner, order, value):
         row = self._order(owner, order)
-        if not re.fullmatch(r"TEST-IN-[0-9]+", value):
-            raise ValueError("Введите тестовый TX Hash в формате TEST-IN-123.")
+        if not re.fullmatch(r"[0-9A-Fa-f]{64}", value):
+            raise ValueError("Введите TX Hash из 64 символов: цифры 0–9 и латинские буквы A–F, без префикса 0x.")
         row.supplied_hash = value
 
     def order_status(self, owner, order):

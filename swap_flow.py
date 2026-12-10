@@ -217,7 +217,7 @@ class SwapDraft:
                     f"Адрес: {address}" + (f"\nMemo: {memo}" if memo else "")), [
                         ("Я отправил криптовалюту","sent"),("В меню","menu")]
         if stage == "tx_hash":
-            return "Отправьте TX Hash. По нему можно искать перевод. Сам хеш не подтверждает поступление.", back
+            return "Отправьте TX Hash из 64 символов (0–9, A–F), без префикса 0x. Сам хеш не подтверждает поступление.", back
         number = self.order[0]
         route = self.route()
         details = self.settlement
