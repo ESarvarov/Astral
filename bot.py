@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from publicaml import ScreeningUnavailable, check_tron_address, format_screening
 from swap_flow import SwapDraft
-from swap_test_adapter import TestSwapAdapter
+from swap_test_adapter import DESTINATION as TEST_SWAP_DESTINATION, TestSwapAdapter
 from wallet_address import valid_currency_address, valid_wallet_address
 
 import requests
@@ -3840,6 +3840,8 @@ async def resume_test_swap(update, context, draft):
 async def render_swap(update, context, note=""):
     draft = context.user_data["swap_draft"]
     text, actions = draft.screen(swap_adapter)
+    if draft.stage == "address":
+        text += f"\n\nВведите тестовый адрес:\n{TEST_SWAP_DESTINATION}"
     if draft.stage == "checking":
         actions += [("Тест: подтвердить поступление", "demoin"),
                     ("Тест: несовпадение суммы", "demomismatch")]

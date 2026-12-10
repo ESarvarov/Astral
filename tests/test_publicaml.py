@@ -266,6 +266,22 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(keyboard_message_id, self.telegram.deleted)
             self.assertIn(bot.BUTTON_BUY, [b["text"] for row in self.telegram.sent[-1]["reply_markup"]["keyboard"] for b in row])
 
+    async def test_swap_address_shows_example_even_after_invalid_input(self):
+        from swap_test_adapter import DESTINATION, ROUTE
+
+        draft = bot.SwapDraft()
+        draft.selection = [ROUTE.source, ROUTE.source_network, ROUTE.target, ROUTE.target_network]
+        draft.stage = "address"
+        self.app.user_data[100]["swap_draft"] = draft
+        await self.send(bot.BUTTON_SWAP)
+        self.assertIn(DESTINATION, self.telegram.sent[-1]["text"])
+        await self.send("invalid")
+        self.assertIn("Проверьте адрес", self.telegram.sent[-1]["text"])
+        self.assertIn(DESTINATION, self.telegram.sent[-1]["text"])
+        await self.send(DESTINATION)
+        self.assertEqual(draft.stage, "verify")
+        self.assertIn("Проверьте адрес получения", self.telegram.sent[-1]["text"])
+
     async def test_swap_reply_keyboard_navigates_and_restores_menu(self):
         for action in (bot.BUTTON_BACK, bot.BUTTON_BACK_TO_MENU):
             before = len(self.telegram.sent)
