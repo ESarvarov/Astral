@@ -129,7 +129,7 @@ class TelegramStub(BaseRequest):
             result = {"message_id": 1000 + len(self.sent), "date": 1796214600,
                       "chat": {"id": params["chat_id"], "type": "private", "first_name": "Tester"},
                       "text": params["text"], "from": sender}
-        elif endpoint in ("answerCallbackQuery", "editMessageText"):
+        elif endpoint in ("answerCallbackQuery", "editMessageText", "deleteMessage"):
             result = True
         else:
             raise AssertionError(f"Unexpected Telegram call: {endpoint}")
@@ -247,6 +247,20 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Возврат в админ-панель", self.telegram.sent[-1]["text"])
             await self.send(bot.BUTTON_A_EXIT, user=200)
             self.assertIn("Вы вышли из админки", self.telegram.sent[-1]["text"])
+
+    async def test_main_menu_stays_usable_inside_exchange_steps(self):
+        await self.send(bot.BUTTON_BUY)
+        await self.telegram.await_message("Какую криптовалюту хотите купить")
+        await self.send(bot.BUTTON_SELL)
+        await self.telegram.await_message("Какую криптовалюту хотите продать")
+        await self.send(bot.BUTTON_AML)
+        await self.telegram.await_message("Отправьте адрес")
+        await self.send(bot.BUTTON_AML_MENU)
+        await self.send(bot.BUTTON_BUY)
+        await self.send(bot.BUTTON_WALLET)
+        self.assertIn("Мой кошелёк", self.telegram.sent[-1]["text"])
+        await self.send(bot.BUTTON_CABINET)
+        self.assertIn("Личный кабинет", self.telegram.sent[-1]["text"])
 
     async def test_menu_to_result_retry_and_back(self):
         gate = asyncio.Event()

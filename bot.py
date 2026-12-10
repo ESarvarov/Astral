@@ -3894,6 +3894,11 @@ async def swap_order_overview(update, context, draft):
 
 
 LEGACY_MENU_LABELS = ("Купить криптовалюту", "Продать криптовалюту", LEGACY_BUTTON_SWAP)
+MAIN_SECTION_LABELS = (
+    BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_AML, LEGACY_BUTTON_AML,
+    BUTTON_WALLET, LEGACY_BUTTON_WALLET, BUTTON_CABINET, BUTTON_RATES, BUTTON_SUPPORT,
+    BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
+)
 CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + (
     BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, LEGACY_BUTTON_WALLET, BUTTON_CABINET,
     BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
@@ -3912,6 +3917,11 @@ def menu_button_filter(labels):
     return filters.ChatType.PRIVATE & filters.Regex(
         r"^\s*(?:" + "|".join(re.escape(label) for label in labels) + r")\s*$"
     )
+
+
+async def select_main_menu_section(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    await clear_exchange_screen(context, update.effective_chat.id)
+    return await handle_menu_buttons(update, context)
 
 
 async def refresh_exchange_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -6319,12 +6329,11 @@ def main() -> None:
     )
 
     # --- Пользовательский диалог ---
+    main_section_handler = MessageHandler(menu_button_filter(MAIN_SECTION_LABELS), select_main_menu_section)
     conv_handler = ConversationHandler(
         entry_points=[
             CommandHandler("start", start),
-            MessageHandler(menu_button_filter((BUTTON_AML, LEGACY_BUTTON_AML)), aml_start),
-            MessageHandler(menu_button_filter((BUTTON_SWAP,)), start_test_swap),
-            MessageHandler(menu_button_filter((BUTTON_WALLET, LEGACY_BUTTON_WALLET)), handle_menu_buttons),
+            main_section_handler,
             CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:resume$"),
             MessageHandler(menu_button_filter(CLIENT_MENU_LABELS), refresh_exchange_menu),
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
@@ -6400,56 +6409,67 @@ def main() -> None:
                 MessageHandler(filters.TEXT & ~filters.COMMAND, user_in_support_text),
             ],
             BUY_CURRENCY: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_CURRENCY), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_currency_selected, pattern=r"^buy_cur:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_NETWORK: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_NETWORK), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_network_selected, pattern=r"^buy_net:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_PAYMENT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_PAYMENT), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_payment_selected, pattern=r"^buy_pay:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_AMOUNT_MODE: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_AMOUNT_MODE), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_amount_mode_selected, pattern=r"^buy_mode:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_AMOUNT_INPUT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_AMOUNT_INPUT), pattern=r"^buy_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_amount_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_RATE_CONFIRM: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_RATE_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_rate_confirm, pattern=r"^buy_rate:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_WALLET_INPUT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_WALLET_INPUT), pattern=r"^buy_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_wallet_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_WALLET_CONFIRM: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_WALLET_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_wallet_confirm, pattern=r"^buy_wallet:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_FINAL_CONFIRM: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_FINAL_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_final_create, pattern=r"^buy_final:"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_PAYMENT_WAIT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_PAYMENT_WAIT), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_paid_callback, pattern=r"^buy_paid:|^buy_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_RECEIPT_UPLOAD: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_RECEIPT_UPLOAD), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_upload_receipt_callback, pattern=r"^buy_upload_receipt:\d+$"),
                 MessageHandler(filters.PHOTO | filters.Document.ALL, buy_receipt_upload),
@@ -6457,62 +6477,74 @@ def main() -> None:
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             SELL_CURRENCY: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CURRENCY), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_currency_selected, pattern=r"^sell_cur:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_NETWORK: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_NETWORK), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_network_selected, pattern=r"^sell_net:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_PAYMENT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_PAYMENT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_payment_selected, pattern=r"^sell_pay:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_AMOUNT_MODE: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_AMOUNT_MODE), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_amount_mode_selected, pattern=r"^sell_mode:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_AMOUNT_INPUT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_AMOUNT_INPUT), pattern=r"^sell_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_amount_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_RATE_CONFIRM: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_RATE_CONFIRM), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_rate_confirm, pattern=r"^sell_rate:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_CARD_INPUT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CARD_INPUT), pattern=r"^sell_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_card_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_CARD_CONFIRM: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CARD_CONFIRM), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_card_confirm, pattern=r"^sell_card:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_FINAL_CONFIRM: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_FINAL_CONFIRM), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_final_create, pattern=r"^sell_final:|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_DEPOSIT_WAIT: [
+                main_section_handler,
                 CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_DEPOSIT_WAIT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_sent_callback, pattern=r"^sell_sent:\d+$|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_CHECKING_WAIT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_CHECKING_WAIT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_checking_actions_callback, pattern=r"^sell_txhash:\d+$|^sell_my_orders$|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_TXHASH_INPUT: [
+                main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_TXHASH_INPUT), pattern=r"^sell_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_txhash_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
