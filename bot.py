@@ -2152,6 +2152,21 @@ def buy_navigation_keyboard() -> ReplyKeyboardMarkup:
         one_time_keyboard=False,
     )
 
+async def clear_exchange_keyboard(context, chat_id):
+    message_id = context.user_data.pop(("exchange_keyboard", chat_id), None)
+    if message_id is not None:
+        try:
+            await context.bot.delete_message(chat_id, message_id)
+        except TelegramError:
+            logging.debug("Не удалось удалить сообщение клавиатуры %s", message_id, exc_info=True)
+
+
+async def show_exchange_keyboard(context, chat_id, text):
+    message = await context.bot.send_message(chat_id, text, reply_markup=buy_navigation_keyboard())
+    await clear_exchange_keyboard(context, chat_id)
+    context.user_data[("exchange_keyboard", chat_id)] = message.message_id
+
+
 async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     message = update.effective_message
     if not message or not update.effective_user:
@@ -2161,10 +2176,7 @@ async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["buy_draft"] = {"step": "currency"}
     
     # Меняем нижнюю клавиатуру на "Назад" и "В меню"
-    await render_exchange_screen(update, context, message.reply_text, True,
-        "Начинаем покупку...",
-        reply_markup=buy_navigation_keyboard()
-    )
+    await show_exchange_keyboard(context, update.effective_chat.id, "Начинаем покупку...")
     
     await send_buy_currency_keyboard(partial(render_exchange_screen, update, context, message.reply_text, True))
     return BUY_CURRENCY
@@ -2567,10 +2579,7 @@ async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["sell_draft"] = {"step": "currency"}
     context.user_data.pop("sell_last_state", None)
 
-    await render_exchange_screen(update, context, message.reply_text, True,
-        "Начинаем продажу криптовалюты...",
-        reply_markup=buy_navigation_keyboard(),
-    )
+    await show_exchange_keyboard(context, update.effective_chat.id, "Начинаем продажу криптовалюты...")
 
     keyboard = [
         [InlineKeyboardButton(c, callback_data=f"sell_cur:{c}")]
@@ -3592,6 +3601,7 @@ async def show_menu(
         )
 
     await clear_exchange_screen(context, chat.id)
+    await clear_exchange_keyboard(context, chat.id)
     context.user_data["last_menu_msg_id"] = menu_msg.message_id
     return CHOOSING
 
@@ -3920,8 +3930,12 @@ def menu_button_filter(labels):
 
 
 async def select_main_menu_section(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await clear_exchange_screen(context, update.effective_chat.id)
-    return await handle_menu_buttons(update, context)
+    chat_id = update.effective_chat.id
+    await clear_exchange_screen(context, chat_id)
+    state = await handle_menu_buttons(update, context)
+    if state not in (BUY_CURRENCY, SELL_CURRENCY):
+        await clear_exchange_keyboard(context, chat_id)
+    return state
 
 
 async def refresh_exchange_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -5152,11 +5166,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             return CHOOSING
 
         # Включаем нижнюю клавиатуру навигации ("Назад" / "В меню")
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text="▶️ Продолжаем оформление покупки...",
-            reply_markup=buy_navigation_keyboard(),
-        )
+        await show_exchange_keyboard(context, chat_id, "▶️ Продолжаем оформление покупки...")
 
         # 1. Валюта ещё не выбрана
         if "currency" not in draft:
@@ -5275,11 +5285,7 @@ async def context_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             await render_exchange_screen(update, context, query.edit_message_text, True, "Черновик продажи не найден. Начните заново из меню.", reply_markup=exchange_inline_navigation("sell"))
             return CHOOSING
 
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text="▶️ Продолжаем оформление продажи...",
-            reply_markup=buy_navigation_keyboard(),
-        )
+        await show_exchange_keyboard(context, chat_id, "▶️ Продолжаем оформление продажи...")
 
         if "currency" not in draft:
             keyboard = [[InlineKeyboardButton(c, callback_data=f"sell_cur:{c}")] for c in ALLOWED_SELL_CRYPTO]
