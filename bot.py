@@ -1595,23 +1595,53 @@ def get_context_inline_keyboard(
     return None
 
 
+MAIN_MENU_ICONS = {
+    BUTTON_BUY: "5247108704540599847",
+    BUTTON_SELL: "5247088092992546657",
+    BUTTON_SWAP: "5246974735920704844",
+    BUTTON_AML: "5247061515734919124",
+    BUTTON_WALLET: "5247213381483540515",
+    BUTTON_CABINET: "5249320501028890527",
+    BUTTON_RATES: "5247205994139789108",
+    BUTTON_SUPPORT: "5246760090635118936",
+    BUTTON_NEWS: "5249070044305990995",
+    BUTTON_REVIEW: "5249148650797445266",
+    BUTTON_MORE: "5249120905308713570",
+    BUTTON_CANCEL: "5247009078479206323",
+    "/admin": "5246852230568523462",
+    BUTTON_ADMIN_SUMMARY: "5246768379922000854",
+}
+MAIN_MENU_TEXT = {
+    BUTTON_RATES: "Курсы",
+    BUTTON_SUPPORT: "Поддержка",
+    BUTTON_MORE: "Ещё",
+    BUTTON_CANCEL: "Отмена",
+    BUTTON_ADMIN_SUMMARY: "Сводка заявок",
+}
+MAIN_MENU_ALIASES = {label: key for key, label in MAIN_MENU_TEXT.items()}
+
+
 def main_menu_keyboard(telegram_id: int) -> ReplyKeyboardMarkup:
-    rows: List[List[KeyboardButton]] = []
-    
-    rows.append([KeyboardButton(BUTTON_BUY), KeyboardButton(BUTTON_SELL)])
-    rows.append([KeyboardButton(BUTTON_SWAP)])
-    rows.append([KeyboardButton(BUTTON_AML)])
-    rows.append([KeyboardButton(BUTTON_WALLET), KeyboardButton(BUTTON_CABINET)])
-    rows.append([KeyboardButton(BUTTON_RATES), KeyboardButton(BUTTON_SUPPORT)])
-    rows.append([KeyboardButton(BUTTON_NEWS), KeyboardButton(BUTTON_REVIEW)])
-    rows.append([KeyboardButton(BUTTON_MORE)])
-
+    rows = [
+        (BUTTON_BUY, BUTTON_SELL),
+        (BUTTON_SWAP,),
+        (BUTTON_AML,),
+        (BUTTON_WALLET, BUTTON_CABINET),
+        (BUTTON_RATES, BUTTON_SUPPORT),
+        (BUTTON_NEWS, BUTTON_REVIEW),
+        (BUTTON_MORE,),
+    ]
     if is_admin(telegram_id):
-        rows.append([KeyboardButton("/admin"), KeyboardButton("📋 Сводка заявок")])
-        
-    rows.append([KeyboardButton(BUTTON_CANCEL)])
+        rows.append(("/admin", BUTTON_ADMIN_SUMMARY))
+    rows.append((BUTTON_CANCEL,))
 
-    return ReplyKeyboardMarkup(rows, resize_keyboard=True, one_time_keyboard=False)
+    return ReplyKeyboardMarkup(
+        [[KeyboardButton(MAIN_MENU_TEXT.get(text, text),
+                         api_kwargs={"icon_custom_emoji_id": MAIN_MENU_ICONS[text]})
+          for text in row] for row in rows],
+        resize_keyboard=True,
+        one_time_keyboard=False,
+    )
 
 
 def more_menu_keyboard() -> ReplyKeyboardMarkup:
@@ -3894,7 +3924,7 @@ async def swap_order_overview(update, context, draft):
 
 
 LEGACY_MENU_LABELS = ("Купить криптовалюту", "Продать криптовалюту", LEGACY_BUTTON_SWAP)
-CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + (
+CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + tuple(MAIN_MENU_ALIASES) + (
     BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, LEGACY_BUTTON_WALLET, BUTTON_CABINET,
     BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
     BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню",
@@ -3997,6 +4027,7 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         return BLOCKED_USER
 
     text = update.message.text.strip()
+    text = MAIN_MENU_ALIASES.get(text, text)
 
     if text == "Вывод средств":
         return await show_withdrawal_sources(update.message.reply_text)
