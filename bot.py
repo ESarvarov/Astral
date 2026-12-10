@@ -321,7 +321,8 @@ BUTTON_AML = "Проверить AML"
 LEGACY_BUTTON_AML = "AML проверка"
 BUTTON_AML_MENU = "В меню"
 BUTTON_AML_RETRY = "Проверить другой адрес"
-BUTTON_WALLET = "Ваш кошелёк"
+BUTTON_WALLET = "Мой кошелёк"
+LEGACY_BUTTON_WALLET = "Ваш кошелёк"
 BUTTON_CABINET = "Личный кабинет"
 BUTTON_RATES = "📊 Курсы"
 BUTTON_MY_ORDERS = "📂 Мои заявки"
@@ -1630,7 +1631,7 @@ def more_menu_keyboard() -> ReplyKeyboardMarkup:
 def cabinet_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📂 Мои заявки", callback_data="cab:orders")],
-        [InlineKeyboardButton("Ваш кошелёк", callback_data="cab:wallet")],
+        [InlineKeyboardButton(BUTTON_WALLET, callback_data="cab:wallet")],
         [InlineKeyboardButton("Условия программы", callback_data="cab:terms")],
         [InlineKeyboardButton("✉️ Отправить приглашения", callback_data="cab:invite")],
         [InlineKeyboardButton("💸 Вывод средств", callback_data="cab:withdraw")],
@@ -3894,7 +3895,7 @@ async def swap_order_overview(update, context, draft):
 
 LEGACY_MENU_LABELS = ("Купить криптовалюту", "Продать криптовалюту", LEGACY_BUTTON_SWAP)
 CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + (
-    BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, BUTTON_CABINET,
+    BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, LEGACY_BUTTON_WALLET, BUTTON_CABINET,
     BUTTON_RATES, BUTTON_SUPPORT, BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
     BUTTON_BACK, BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "🏠 Главное меню",
     BUTTON_HOW_TO_EXCHANGE, BUTTON_ABOUT, BUTTON_FAVORITES, BUTTON_MY_TICKETS,
@@ -4024,7 +4025,7 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
     if text in (BUTTON_AML, LEGACY_BUTTON_AML):
         return await aml_start(update, context)
 
-    if text == BUTTON_WALLET:
+    if text in (BUTTON_WALLET, LEGACY_BUTTON_WALLET):
         return await my_wallet(update, context)
 
     if text == BUTTON_CABINET:
@@ -4688,7 +4689,7 @@ def account_keyboard(*rows, back=("Назад в личный кабинет", "
 
 async def show_wallet(send):
     await send(
-        f"Ваш кошелёк\n\n{WALLET_UNAVAILABLE}",
+        f"{BUTTON_WALLET}\n\n{WALLET_UNAVAILABLE}",
         reply_markup=account_keyboard(
             [("Пополнить", "cab:topup"), ("Вывод средств", "cab:wallet_withdraw")],
             [("Купить", "cab:buy"), ("Продать", "cab:sell")],
@@ -6323,6 +6324,7 @@ def main() -> None:
             CommandHandler("start", start),
             MessageHandler(menu_button_filter((BUTTON_AML, LEGACY_BUTTON_AML)), aml_start),
             MessageHandler(menu_button_filter((BUTTON_SWAP,)), start_test_swap),
+            MessageHandler(menu_button_filter((BUTTON_WALLET, LEGACY_BUTTON_WALLET)), handle_menu_buttons),
             CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:resume$"),
             MessageHandler(menu_button_filter(CLIENT_MENU_LABELS), refresh_exchange_menu),
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),

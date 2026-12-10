@@ -242,6 +242,11 @@
         #closed-order-number { flex:1; min-width:0; font-size:16px; padding:8px; }
         .profile-list { display: grid; gap: 8px; }
         .profile-list button { width: 100%; text-align: left; margin: 0; min-height: 44px; }
+        .settings-link { display:flex; align-items:center; gap:11px; }
+        .settings-link-icon { display:grid; place-items:center; flex:none; width:30px; height:30px;
+            border-radius:9px; color:var(--accent-hover); background:#9d4edd24; }
+        .settings-link-icon svg { width:17px; height:17px; fill:none; stroke:currentColor;
+            stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
         .home-greeting { position: relative; display: grid; justify-items: center; gap: 12px; padding: 0 0 10px; text-align: center; }
         .tab-content h1 { margin: 0; font-size: 21px; font-weight: 700; text-align: center; }
         .home-greeting .avatar { margin: 0; }
@@ -719,11 +724,26 @@
 
         <div class="card" style="margin-top: 16px;">
             <div class="profile-list">
-                <button type="button" class="detail-dismiss" onclick="showAccountPanel('cabinet')">Личный кабинет</button>
-                <button type="button" class="detail-dismiss" onclick="openAccountWallet('settings')">Мой кошелёк</button>
-                <button type="button" class="detail-dismiss" onclick="showExchangeInfo()">Условия обмена</button>
-                <button type="button" class="detail-dismiss" onclick="showAbout()">О сервисе</button>
-                <button type="button" class="detail-dismiss" onclick="openSupportChat()">Техническая поддержка</button>
+                <button type="button" class="detail-dismiss settings-link" onclick="showAccountPanel('cabinet')">
+                    <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 5 0 0 1 14 0v1"/></svg></span>
+                    <span>Личный кабинет</span>
+                </button>
+                <button type="button" class="detail-dismiss settings-link" onclick="openAccountWallet('settings')">
+                    <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V6a2 2 0 0 1 2-2h12v3M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm16 5h-5a2 2 0 0 0 0 4h5"/></svg></span>
+                    <span>Мой кошелёк</span>
+                </button>
+                <button type="button" class="detail-dismiss settings-link" onclick="showExchangeInfo()">
+                    <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h6"/></svg></span>
+                    <span>Условия обмена</span>
+                </button>
+                <button type="button" class="detail-dismiss settings-link" onclick="showAbout()">
+                    <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
+                    <span>О сервисе</span>
+                </button>
+                <button type="button" class="detail-dismiss settings-link" onclick="openSupportChat()">
+                    <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 13v-2a8 8 0 0 1 16 0v5a4 4 0 0 1-4 4h-3M4 12h3v5H4a2 2 0 0 1-2-2v-1a2 2 0 0 1 2-2Zm16 0h-3v5h3a2 2 0 0 0 2-2v-1a2 2 0 0 0-2-2Z"/></svg></span>
+                    <span>Техническая поддержка</span>
+                </button>
             </div>
         </div>
 
