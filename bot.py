@@ -1352,22 +1352,33 @@ def set_user_blocked(telegram_id: int, blocked: bool) -> bool:
     return True
 
 
-def get_user_orders(telegram_id: int, limit: int = 10, *, include_sale_details: bool = False) -> List[Tuple]:
+CLOSED_ORDER_STATUSES = (STATUS_DONE, STATUS_CANCELLED, STATUS_EXPIRED)
+ACCOUNT_SEARCH = "account_closed_order_search"
+
+
+def get_user_orders(telegram_id: int, limit: int = 10, *, include_sale_details: bool = False,
+                    statuses=None, order_id=None, offset=0) -> List[Tuple]:
+    conditions = ["telegram_id = ?"]
+    values = [telegram_id]
+    if statuses:
+        conditions.append("status IN (" + ", ".join("?" for _ in statuses) + ")")
+        values.extend(statuses)
+    if order_id is not None:
+        conditions.append("id = ?")
+        values.append(order_id)
     with get_conn() as conn:
-        cur = conn.cursor()
-        cur.execute(
+        rows = conn.execute(
             """
             SELECT id, from_currency, to_currency, amount, rate, total, wallet_address, status, created_at,
                    order_type, network, payment_method, expires_at, deposit_address, deposit_memo
             FROM orders
-            WHERE telegram_id = ?
+            WHERE """ + " AND ".join(conditions) + """
             ORDER BY id DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            (telegram_id, limit),
-        )
-        rows = cur.fetchall()
-        return rows if include_sale_details else [row[:9] for row in rows]
+            (*values, limit, offset),
+        ).fetchall()
+    return rows if include_sale_details else [row[:9] for row in rows]
 
 
 def delete_completed_orders(telegram_id: int) -> int:
@@ -1619,6 +1630,8 @@ def more_menu_keyboard() -> ReplyKeyboardMarkup:
 def cabinet_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📂 Мои заявки", callback_data="cab:orders")],
+        [InlineKeyboardButton("Ваш кошелёк", callback_data="cab:wallet")],
+        [InlineKeyboardButton("Условия программы", callback_data="cab:terms")],
         [InlineKeyboardButton("✉️ Отправить приглашения", callback_data="cab:invite")],
         [InlineKeyboardButton("💸 Вывод средств", callback_data="cab:withdraw")],
         [InlineKeyboardButton("↩️ Назад в меню", callback_data="cab:back")],
@@ -3984,7 +3997,9 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     text = update.message.text.strip()
 
-    if text in ("Пополнить", "Вывод средств"):
+    if text == "Вывод средств":
+        return await show_withdrawal_sources(update.message.reply_text)
+    if text == "Пополнить":
         await update.message.reply_text("Действие пока недоступно.")
         return CHOOSING
 
@@ -4647,73 +4662,241 @@ async def support(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         return BLOCKED_USER
     return CHOOSING
 
-async def my_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if not update.message or not update.effective_user:
-        return CHOOSING
-    await update.message.reply_text(
-        "👛 Ваш кошелёк\n\nБалансы, пополнение и вывод пока недоступны.",
-        reply_markup=ReplyKeyboardMarkup(
-            [["Пополнить", "Вывод средств"], [BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP], [BUTTON_BACK_TO_MAIN]],
-            resize_keyboard=True,
+WALLET_UNAVAILABLE = "Не удалось загрузить данные кошелька. Попробуйте открыть кошелёк позже."
+WITHDRAWAL_TITLE = "Вывод на банковскую карту"
+WITHDRAWAL_INTERNAL_UNAVAILABLE = "Списание с баланса временно недоступно. Данные кошелька не загружены."
+WITHDRAWAL_EXTERNAL_UNAVAILABLE = "Реквизиты для перевода криптовалюты сейчас недоступны. Заявка не создана."
+REFERRAL_TERMS = (
+    "Условия реферальной программы\n\n"
+    "Вознаграждение — 1% от суммы, которую приглашённый клиент передал Astral по выполненной заявке.\n"
+    "Для расчёта сумма переводится в рублёвый эквивалент по курсу, зафиксированному в заявке.\n"
+    "После статуса «Выполнена» вознаграждение начисляется в рублях и становится доступно к выводу.\n"
+    "Вывести вознаграждение можно на банковскую карту или в криптовалюте.\n\n"
+    "Реферальные начисления и выплаты пока недоступны.\n"
+    "Условия вывода реферального вознаграждения пока не настроены."
+)
+ACCOUNT_PAGE_SIZE = 8
+
+
+def account_keyboard(*rows, back=("Назад в личный кабинет", "cab:home")):
+    navigation = [[back, ("В меню", "cab:back")]] if back else [[("В меню", "cab:back")]]
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(label, callback_data=data) for label, data in row]
+        for row in [*rows, *navigation]
+    ])
+
+
+async def show_wallet(send):
+    await send(
+        f"Ваш кошелёк\n\n{WALLET_UNAVAILABLE}",
+        reply_markup=account_keyboard(
+            [("Пополнить", "cab:topup"), ("Вывод средств", "cab:wallet_withdraw")],
+            [("Купить", "cab:buy"), ("Продать", "cab:sell")],
+            [("Обменять", "cab:swap")],
         ),
     )
     return CHOOSING
 
 
-async def my_cabinet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if not update.message or not update.effective_user:
-        return CHOOSING
+async def my_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    return await show_wallet(update.effective_message.reply_text)
 
-    user_id = update.effective_user.id
-    user_orders = get_user_orders(user_id, limit=100)
-    completed_orders = len([r for r in user_orders if r[7] == STATUS_DONE])
 
-    text = (
-        f"👤 <b>Личный кабинет</b>\n\n"
-        "📊 Статус клиента: не настроен\n"
-        f"✅ Успешных сделок: <b>{completed_orders}</b>\n"
-        "👥 Приглашения: данные недоступны\n"
-        "💰 Баланс вознаграждений: данные недоступны\n\n"
-        "🔗 Персональная ссылка пока недоступна.\n"
+async def show_withdrawal_sources(send):
+    await send(
+        f"{WITHDRAWAL_TITLE}\n\nКак использовать криптовалюту для выплаты?\nВыберите вариант:",
+        reply_markup=account_keyboard(
+            [("Списать с баланса", "cab:wallet_internal")],
+            [("Пополнить криптовалютой", "cab:wallet_external")],
+            back=("Назад в кошелёк", "cab:wallet"),
+        ),
     )
-    await update.message.reply_text(text, parse_mode="HTML", reply_markup=cabinet_keyboard())
     return CHOOSING
+
+
+def count_completed_orders(user_id):
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM orders WHERE telegram_id = ? AND status = ?",
+            (user_id, STATUS_DONE),
+        ).fetchone()[0]
+
+
+async def my_cabinet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    completed = await run_db(count_completed_orders, update.effective_user.id)
+    text = (
+        "Личный кабинет\n\nСтатус клиента: не настроен\n"
+        f"Успешных сделок: {completed}\n"
+        "Приглашения: данные недоступны\n"
+        "Баланс вознаграждений: данные недоступны\n"
+        "Персональная ссылка пока недоступна."
+    )
+    send = update.callback_query.edit_message_text if update.callback_query else update.effective_message.reply_text
+    await send(text, reply_markup=cabinet_keyboard())
+    return CHOOSING
+
+
+def account_order_title(row):
+    return {"buy": "Покупка", "sell": "Продажа", "swap": "Swap"}.get(row[9], "Обмен")
+
+
+def closed_order_number(text):
+    text = text.strip().removeprefix("#")
+    return int(text) if re.fullmatch(r"[1-9][0-9]{0,17}", text) else None
+
+
+async def show_account_order(send, user_id, order_id, *, closed_only=False):
+    rows = await run_db(get_user_orders, user_id, 1, order_id=order_id, include_sale_details=True)
+    if rows and rows[0][7] == STATUS_PENDING and await run_db(is_sell_order_expired, order_id):
+        rows = await run_db(get_user_orders, user_id, 1, order_id=order_id, include_sale_details=True)
+    row = rows[0] if rows else None
+    if row is None or (closed_only and row[7] not in CLOSED_ORDER_STATUSES):
+        await send(
+            "Закрытая заявка с таким номером не найдена" if closed_only else "Заявка не найдена.",
+            reply_markup=account_keyboard(*([[("Найти по номеру", "cab:find")]] if closed_only else []),
+                                         back=("Назад к заявкам", "cab:closed:0" if closed_only else "cab:orders")),
+        )
+        return CHOOSING
+    status = row[7]
+    closed = status in CLOSED_ORDER_STATUSES
+    text = (
+        f"Заявка №{row[0]}\nОперация: {account_order_title(row)}\n"
+        f"Отправляете: {row[3]:.10g} {row[1]}\nПолучаете: {row[5]:.10g} {row[2]}\n"
+        f"Курс: {row[4]:.10g}\nСтатус: {status}"
+    )
+    deadline = await run_db(get_order_remaining_minutes, order_id)
+    if deadline is not None and status in ACTIVE_ORDER_STATUSES:
+        text += f"\nОсталось: {deadline} мин."
+    actions = []
+    if row[9] == "sell" and status == STATUS_SELL_CHECKING:
+        actions.append([("Отправить TX Hash", f"cab:hash:{order_id}")])
+    if row[9] == "sell" and status == STATUS_PENDING and row[13] and valid_wallet_address(row[13], row[10]):
+        text += f"\nСеть: {row[10]}\nАдрес: {row[13]}"
+        if row[14]:
+            text += f"\nMemo: {row[14]}"
+        actions.append([("Я отправил криптовалюту", f"sell_sent:{order_id}")])
+    await send(text, reply_markup=account_keyboard(
+        *actions, back=("Назад к закрытым", "cab:closed:0") if closed else ("Назад к активным", "cab:active:0"),
+    ))
+    return SELL_DEPOSIT_WAIT if actions and status == STATUS_PENDING else CHOOSING
+
+
+async def closed_order_search(update, context):
+    if not update.message or not update.effective_user:
+        return ACCOUNT_SEARCH
+    if not await ensure_not_blocked(update):
+        return BLOCKED_USER
+    text = update.message.text
+    if text in (BUTTON_BACK_TO_MENU, BUTTON_BACK_TO_MAIN, "В меню"):
+        return await show_menu(update, context)
+    number = closed_order_number(text)
+    if number is None:
+        await update.message.reply_text("Номер заявки указан неверно. Проверьте его и отправьте ещё раз.",
+                                        reply_markup=account_keyboard(back=("Назад к закрытым", "cab:closed:0")))
+        return ACCOUNT_SEARCH
+    try:
+        return await show_account_order(update.message.reply_text, update.effective_user.id, number, closed_only=True)
+    except sqlite3.Error:
+        await update.message.reply_text("Не удалось выполнить поиск. Попробуйте позже.",
+                                        reply_markup=account_keyboard(back=("Назад к закрытым", "cab:closed:0")))
+        return ACCOUNT_SEARCH
+
 
 async def cabinet_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Optional[int]:
     query = update.callback_query
-    if not query:
+    if not query or not update.effective_user:
         return None
-    await query.answer()
-    
-    data = query.data
-    user_id = update.effective_user.id
-    
-    if data == "cab:orders":
-        rows = get_user_orders(user_id, limit=10)
-        if not rows:
-            text = "Пока нет заявок."
-        else:
-            lines = ["Здесь все ваши обмены:"]
-            for row in rows:
-                lines.append(format_order_line_short(row))
-            text = "\n".join(lines)
-        
-        await context.bot.send_message(
-            chat_id=update.effective_chat.id,
-            text=text
-        )
-        return CHOOSING
-        
-    elif data == "cab:invite":
-        await query.edit_message_text("✉️ Функция «Отправить приглашения» находится в разработке.")
-        return CHOOSING
-        
-    elif data == "cab:withdraw":
-        await query.edit_message_text("💸 Функция «Вывод средств» находится в разработке.")
-        return CHOOSING
-        
-    elif data == "cab:back":
+    if query.data == "cab:back":
         return await show_menu(update, context)
+    await query.answer()
+    user_id = update.effective_user.id
+    if is_user_blocked(user_id):
+        await query.edit_message_text("Ваш аккаунт заблокирован.")
+        return BLOCKED_USER
+    action, _, value = query.data.removeprefix("cab:").partition(":")
+    send = query.edit_message_text
+    if action == "home":
+        return await my_cabinet(update, context)
+    if action == "wallet":
+        return await show_wallet(send)
+    if action == "wallet_withdraw":
+        return await show_withdrawal_sources(send)
+    if action in ("wallet_internal", "wallet_external"):
+        text = WITHDRAWAL_INTERNAL_UNAVAILABLE if action == "wallet_internal" else WITHDRAWAL_EXTERNAL_UNAVAILABLE
+        await send(f"{WITHDRAWAL_TITLE}\n\n{text}",
+                   reply_markup=account_keyboard(back=("Назад", "cab:wallet_withdraw")))
+        return CHOOSING
+    if action == "topup":
+        await send("Пополнение кошелька пока недоступно.",
+                   reply_markup=account_keyboard(back=("Назад в кошелёк", "cab:wallet")))
+        return CHOOSING
+    if action == "buy":
+        return await buy_start(update, context)
+    if action == "sell":
+        return await sell_start(update, context)
+    if action == "swap":
+        if not can_use_test_swap(user_id, update.effective_chat.type):
+            return CHOOSING
+        draft = context.user_data.setdefault("swap_draft", SwapDraft())
+        return await resume_test_swap(update, context, draft)
+    if action == "terms":
+        await send(REFERRAL_TERMS, reply_markup=account_keyboard())
+        return CHOOSING
+    if action in ("invite", "withdraw"):
+        await send("Реферальные приглашения и выплаты пока недоступны.", reply_markup=account_keyboard())
+        return CHOOSING
+    if action == "orders":
+        rows = await run_db(get_user_orders, user_id, 1)
+        if rows:
+            await send("Мои заявки\nВыберите раздел:", reply_markup=account_keyboard(
+                [("Активные", "cab:active:0"), ("Закрытые", "cab:closed:0")],
+            ))
+        else:
+            await send("Мои заявки\nУ вас пока нет заявок.\nСоздайте первую заявку из главного меню.",
+                       reply_markup=account_keyboard())
+        return CHOOSING
+    if action in ("active", "closed"):
+        await run_db(expire_overdue_sell_orders)
+        offset = int(value) if re.fullmatch(r"[0-9]{1,6}", value) else 0
+        statuses = ACTIVE_ORDER_STATUSES if action == "active" else CLOSED_ORDER_STATUSES
+        rows = await run_db(get_user_orders, user_id, ACCOUNT_PAGE_SIZE + 1,
+                            statuses=statuses, offset=offset, include_sale_details=True)
+        actions = [
+            [(f"Заявка №{r[0]} · {r[1]} → {r[2]} · {r[7]}", f"cab:order:{r[0]}")]
+            for r in rows[:ACCOUNT_PAGE_SIZE]
+        ]
+        pages = []
+        if offset:
+            pages.append(("Предыдущая", f"cab:{action}:{max(0, offset - ACCOUNT_PAGE_SIZE)}"))
+        if len(rows) > ACCOUNT_PAGE_SIZE:
+            pages.append(("Следующая", f"cab:{action}:{offset + ACCOUNT_PAGE_SIZE}"))
+        if pages:
+            actions.append(pages)
+        if action == "closed" and (rows or offset):
+            actions.append([("Найти по номеру", "cab:find")])
+        if action == "active" and not rows and not offset:
+            actions.append([("Закрытые", "cab:closed:0")])
+        title = "Активные заявки" if action == "active" else "Закрытые заявки"
+        text = f"{title}\nВыберите заявку:" if rows else f"{title}\nВ этом списке пока нет заявок."
+        await send(text, reply_markup=account_keyboard(*actions, back=("Назад к разделам", "cab:orders")))
+        return CHOOSING
+    if action == "find":
+        await send("Введите номер закрытой заявки.",
+                   reply_markup=account_keyboard(back=("Назад к закрытым", "cab:closed:0")))
+        return ACCOUNT_SEARCH
+    if action in ("order", "hash") and (order_id := closed_order_number(value)) is not None:
+        if action == "order":
+            return await show_account_order(send, user_id, order_id)
+        rows = await run_db(get_user_orders, user_id, 1, order_id=order_id,
+                            statuses=(STATUS_SELL_CHECKING,), include_sale_details=True)
+        if rows and rows[0][9] == "sell":
+            context.user_data["sell_txhash_order_id"] = order_id
+            await send(f"Отправьте хеш транзакции (TX Hash) по заявке №{order_id}.",
+                       reply_markup=exchange_inline_navigation("sell"))
+            return SELL_TXHASH_INPUT
+        await send("Заявка недоступна для отправки TX Hash.", reply_markup=account_keyboard())
+        return CHOOSING
+    return None
 
 
 async def news(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -6145,6 +6328,10 @@ def main() -> None:
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
         ],
         states={
+            ACCOUNT_SEARCH: [
+                CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, closed_order_search),
+            ],
             CHOOSING: [
                 CommandHandler("start", start),
                 CommandHandler("exchange", exchange_command),
@@ -6313,6 +6500,7 @@ def main() -> None:
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),
             ],
             SELL_DEPOSIT_WAIT: [
+                CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
                 CallbackQueryHandler(exchange_navigation_callback("sell", SELL_DEPOSIT_WAIT), pattern=r"^sell_(?:back|menu)$"),
                 CallbackQueryHandler(sell_sent_callback, pattern=r"^sell_sent:\d+$|^sell_menu$"),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), sell_back),

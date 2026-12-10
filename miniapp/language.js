@@ -16,6 +16,41 @@
 Продажа криптовалюты|Sell cryptocurrency
 Заявки|Orders
 Мои заявки|My orders
+Личный кабинет|Account
+Ваш кошелёк|Your wallet
+Условия программы|Program terms
+Назад в настройки|Back to settings
+Назад в личный кабинет|Back to account
+Не удалось загрузить данные кошелька. Попробуйте открыть кошелёк позже.|Unable to load wallet data. Try opening the wallet later.
+Вывод средств|Withdraw funds
+Пополнить кошелёк|Top up wallet
+Пополнить|Top up
+Пополнение кошелька пока недоступно.|Wallet top-ups are currently unavailable.
+Обменять|Exchange
+Вывод на банковскую карту|Withdraw to a bank card
+Как использовать криптовалюту для выплаты?|How would you like to fund the payout?
+Выберите вариант:|Choose an option:
+Списать с баланса|Use wallet balance
+Пополнить криптовалютой|Send cryptocurrency
+Назад в кошелёк|Back to wallet
+Списание с баланса временно недоступно. Данные кошелька не загружены.|Wallet withdrawals are unavailable because wallet data could not be loaded.
+Реквизиты для перевода криптовалюты сейчас недоступны. Заявка не создана.|Crypto transfer details are currently unavailable. No order was created.
+Условия реферальной программы|Referral program terms
+Вознаграждение — 1% от суммы, которую приглашённый клиент передал Astral по выполненной заявке.|The reward is 1% of the amount a referred customer sent to Astral on a completed order.
+Для расчёта сумма переводится в рублёвый эквивалент по курсу, зафиксированному в заявке.|The amount is converted to rubles using the rate locked in the order.
+После статуса «Выполнена» вознаграждение начисляется в рублях и становится доступно к выводу.|Once the order is completed, the reward is credited in rubles and becomes available to withdraw.
+Вывести вознаграждение можно на банковскую карту или в криптовалюте.|Rewards can be withdrawn to a bank card or in cryptocurrency.
+Реферальные начисления и выплаты пока недоступны.|Referral rewards and payouts are currently unavailable.
+Условия вывода реферального вознаграждения пока не настроены.|Referral withdrawal terms have yet to be set.
+Закрытые|Closed
+Номер заявки|Order number
+Номер закрытой заявки|Closed order number
+Найти по номеру|Find by number
+Закрытая заявка с таким номером не найдена|No closed order found with that number
+Номер заявки указан неверно. Проверьте его и отправьте ещё раз.|Invalid order number. Check it and try again.
+Не удалось выполнить поиск. Попробуйте позже.|Search is currently unavailable. Try again later.
+Предыдущая|Previous
+Следующая|Next
 Заявок пока нет|No orders yet
 Главная|Home
 Основное меню|Main menu

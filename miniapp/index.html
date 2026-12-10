@@ -233,6 +233,13 @@
         .order-filters { display: flex; flex-wrap: wrap; gap: 8px; }
         .order-filters button { padding: 8px 13px; margin: 0; }
         .order-filters [aria-pressed="true"] { border-color: var(--accent-primary); color: var(--accent-primary); }
+        .profile-entry { display:flex; text-align:left; width:100%; align-items:center; gap:16px; margin-top:20px; color:var(--text-main); cursor:pointer; font:inherit; }
+        .account-panel > .card { margin-top:16px; }
+        .account-panel p { margin:0 0 8px; line-height:1.55; }
+        .account-panel p:last-child { margin-bottom:0; }
+        #orders-search { display:flex; align-items:center; gap:8px; margin:10px 0; }
+        #orders-search[hidden] { display:none; }
+        #closed-order-number { flex:1; min-width:0; font-size:16px; padding:8px; }
         .profile-list { display: grid; gap: 8px; }
         .profile-list button { width: 100%; text-align: left; margin: 0; min-height: 44px; }
         .home-greeting { position: relative; display: grid; justify-items: center; gap: 12px; padding: 0 0 10px; text-align: center; }
@@ -635,11 +642,19 @@
     <!-- Вкладка 2: Заявки -->
     <div id="tab-orders" class="tab-content">
         <h1>Мои заявки</h1>
+        <button id="orders-back-cabinet" type="button" class="detail-dismiss" hidden onclick="returnToCabinet()">Назад в личный кабинет</button>
         <div class="order-filters" role="group" aria-label="Фильтр заявок">
             <button type="button" class="detail-dismiss" data-order-filter="all" aria-pressed="true">Все</button>
             <button type="button" class="detail-dismiss" data-order-filter="active" aria-pressed="false">Активные</button>
-            <button type="button" class="detail-dismiss" data-order-filter="archive" aria-pressed="false">Архив</button>
+            <button type="button" class="detail-dismiss" data-order-filter="archive" aria-pressed="false">Закрытые</button>
         </div>
+        <form id="orders-search" hidden>
+            <input id="closed-order-number" type="text" inputmode="numeric" maxlength="19" aria-label="Номер закрытой заявки" placeholder="Номер заявки">
+            <button type="submit" class="detail-dismiss">Найти по номеру</button>
+        </form>
+        <p id="orders-search-status" role="status"></p>
+        <button id="orders-prev" type="button" class="detail-dismiss" hidden>Предыдущая</button>
+        <button id="orders-next" type="button" class="detail-dismiss" hidden>Следующая</button>
         <div id="orders-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
         <div id="empty-orders" class="empty-state" style="display: none;">
             <div class="empty-icon">📄</div>
@@ -683,15 +698,16 @@
 
     <!-- Вкладка 3: Профиль -->
     <div id="tab-profile" class="tab-content">
+        <section id="profile-settings">
         <h1>Настройки</h1>
 
-        <div class="card" style="display: flex; align-items: center; gap: 16px; margin-top: 20px;">
+        <button type="button" class="card profile-entry" onclick="showAccountPanel('cabinet')" aria-label="Личный кабинет">
             <img src="https://ui-avatars.com/api/?name=Astral&background=9d4edd&color=fff&rounded=true" id="profile-avatar" style="width: 60px; height: 60px; border-radius: 50%; border: 2px solid var(--accent-primary); object-fit: cover;" alt="User">
             <div>
                 <div style="font-size: 18px; font-weight: 600;" id="profile-name">Пользователь</div>
                 <div style="font-size: 14px; color: var(--text-muted);" id="profile-username">@username</div>
             </div>
-        </div>
+        </button>
 
         <div class="card" style="margin-top: 16px;">
             <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 1px;">Тема</div>
@@ -712,6 +728,56 @@
         <div style="text-align: center; margin-top: 30px; color: var(--text-muted); font-size: 12px;">
             Astral Exchange<br>версия 1.0.0
         </div>
+        </section>
+
+        <section id="profile-cabinet" class="account-panel" hidden>
+            <h1>Личный кабинет</h1>
+            <div class="card profile-list">
+                <button type="button" class="detail-dismiss" onclick="openCabinetOrders()">Мои заявки</button>
+                <button type="button" class="detail-dismiss" onclick="showAccountPanel('wallet')">Ваш кошелёк</button>
+                <button type="button" class="detail-dismiss" onclick="showAccountPanel('terms')">Условия программы</button>
+            </div>
+            <button type="button" class="detail-dismiss" onclick="showAccountPanel('settings')">Назад в настройки</button>
+        </section>
+
+        <section id="profile-wallet" class="account-panel" hidden>
+            <h1>Ваш кошелёк</h1>
+            <div class="card profile-list">
+                <p>Не удалось загрузить данные кошелька. Попробуйте открыть кошелёк позже.</p>
+                <button type="button" class="btn" onclick="showAccountPanel('withdraw')">Вывод средств</button>
+                <button type="button" class="detail-dismiss" onclick="showDetails('Ваш кошелёк', ['Пополнение кошелька пока недоступно.'])">Пополнить</button>
+                <button type="button" class="detail-dismiss" onclick="goToExchange('buy')">Купить</button>
+                <button type="button" class="detail-dismiss" onclick="goToExchange('sell')">Продать</button>
+                <button type="button" class="detail-dismiss" onclick="goToExchange('swap')">Обменять</button>
+            </div>
+            <button type="button" class="detail-dismiss" onclick="showAccountPanel('cabinet')">Назад в личный кабинет</button>
+        </section>
+
+        <section id="profile-withdraw" class="account-panel" hidden>
+            <h1>Вывод на банковскую карту</h1>
+            <div class="card profile-list">
+                <p>Как использовать криптовалюту для выплаты?</p>
+                <p>Выберите вариант:</p>
+                <button type="button" class="detail-dismiss" onclick="showWithdrawalAvailability('internal')">Списать с баланса</button>
+                <button type="button" class="detail-dismiss" onclick="showWithdrawalAvailability('external')">Пополнить криптовалютой</button>
+                <p id="withdrawal-availability" role="status" hidden></p>
+            </div>
+            <button type="button" class="detail-dismiss" onclick="showAccountPanel('wallet')">Назад в кошелёк</button>
+        </section>
+
+        <section id="profile-terms" class="account-panel" hidden>
+            <h1>Условия реферальной программы</h1>
+            <div class="card">
+                <p>Вознаграждение — 1% от суммы, которую приглашённый клиент передал Astral по выполненной заявке.</p>
+                <p>Для расчёта сумма переводится в рублёвый эквивалент по курсу, зафиксированному в заявке.</p>
+                <p>После статуса «Выполнена» вознаграждение начисляется в рублях и становится доступно к выводу.</p>
+                <p>Вывести вознаграждение можно на банковскую карту или в криптовалюте.</p>
+                <p>Реферальные начисления и выплаты пока недоступны.</p>
+                <p>Условия вывода реферального вознаграждения пока не настроены.</p>
+            </div>
+            <button type="button" class="detail-dismiss" onclick="showAccountPanel('cabinet')">Назад в личный кабинет</button>
+        </section>
+
     </div>
 
     <!-- Навигация -->
@@ -918,6 +984,33 @@
             } catch {
                 rates.textContent = 'Не удалось загрузить комиссии. Откройте раздел «Чистка» ещё раз, чтобы повторить.';
             }
+        }
+
+        function showAccountPanel(name) {
+            for (const panel of ['settings', 'cabinet', 'wallet', 'terms', 'withdraw']) {
+                document.getElementById('profile-' + panel).hidden = panel !== name;
+            }
+            document.getElementById('withdrawal-availability').hidden = true;
+            window.scrollTo(0, 0);
+        }
+
+        function showWithdrawalAvailability(source) {
+            const status = document.getElementById('withdrawal-availability');
+            status.textContent = source === 'internal'
+                ? 'Списание с баланса временно недоступно. Данные кошелька не загружены.'
+                : 'Реквизиты для перевода криптовалюты сейчас недоступны. Заявка не создана.';
+            status.hidden = false;
+        }
+
+        function openCabinetOrders() {
+            document.getElementById('orders-back-cabinet').hidden = false;
+            switchTab('orders', document.querySelector('[data-nav-tab="orders"]'));
+        }
+
+        function returnToCabinet() {
+            document.getElementById('orders-back-cabinet').hidden = true;
+            showAccountPanel('cabinet');
+            switchTab('profile', document.querySelector('[data-nav-tab="profile"]'));
         }
 
         function switchTab(tabId, el, swipe = 0) {
@@ -1231,6 +1324,53 @@
         let loadedOrders = [];
         let ordersRequest = 0;
         const orderFilters = document.querySelectorAll('[data-order-filter]');
+        const orderSearch = document.getElementById('orders-search');
+        const searchStatus = document.getElementById('orders-search-status');
+        const previousOrders = document.getElementById('orders-prev');
+        const nextOrders = document.getElementById('orders-next');
+        let ordersOffset = 0;
+
+        previousOrders.onclick = () => { ordersOffset = Math.max(0, ordersOffset - 20); loadOrders(); };
+        nextOrders.onclick = () => { ordersOffset += 20; loadOrders(); };
+        orderSearch.addEventListener('submit', async event => {
+            event.preventDefault();
+            const value = document.getElementById('closed-order-number').value.trim().replace(/^#/, '');
+            if (!/^[1-9][0-9]{0,17}$/.test(value)) {
+                searchStatus.textContent = 'Номер заявки указан неверно. Проверьте его и отправьте ещё раз.';
+                return;
+            }
+            const request = ++ordersRequest;
+            searchStatus.textContent = '';
+            try {
+                const response = await fetch('/api/my_orders?group=closed&order_id=' + encodeURIComponent(value), {
+                    headers: { 'X-Telegram-Init-Data': tg.initData || '' }
+                });
+                if (!response.ok) throw new Error();
+                const data = await response.json();
+                if (request !== ordersRequest || orderFilter !== 'archive') return;
+                const order = data.orders[0];
+                if (!order) {
+                    searchStatus.textContent = 'Закрытая заявка с таким номером не найдена';
+                    return;
+                }
+                showDetails('Заявка №' + order.id, orderDetailLines(order), null, null, order);
+            } catch {
+                if (request === ordersRequest) searchStatus.textContent = 'Не удалось выполнить поиск. Попробуйте позже.';
+            }
+        });
+
+        function orderDetailLines(order) {
+            const types = {buy: 'Покупка', sell: 'Продажа', swap: 'Swap'};
+            const lines = [
+                'Операция: ' + (types[order.order_type] || 'Обмен'),
+                'Статус: ' + order.status,
+                ...orderLines(order)
+            ];
+            if (order.rate != null) lines.push('Курс: ' + order.rate);
+            if (order.network) lines.push('Сеть: ' + order.network);
+            if (order.payment_method) lines.push('Способ выплаты: ' + order.payment_method);
+            return lines;
+        }
 
         function orderProgressIndex(status) {
             if (status === 'Ожидает оплаты') return 0;
@@ -1266,8 +1406,9 @@
 
         orderFilters.forEach(button => button.addEventListener('click', () => {
             orderFilter = button.dataset.orderFilter;
+            ordersOffset = 0;
             orderFilters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-            renderOrders();
+            loadOrders();
         }));
 
         function renderOrders() {
@@ -1305,15 +1446,13 @@
                         showSaleDeposit(order);
                         return;
                     }
-                    const details = [`Статус: ${order.status}`, ...lines, date.textContent];
-                    if (order.network) details.push(`Сеть отправки: ${order.network}`);
-                    if (order.payment_method) details.push(`Способ выплаты: ${order.payment_method}`);
+                    const details = [...orderDetailLines(order), date.textContent];
                     showDetails(`Заявка #${order.id}`, details, null, null, order);
                 });
                 return card;
             }));
             document.getElementById('empty-orders-title').textContent = {
-                all: 'Заявок пока нет', active: 'Нет активных заявок', archive: 'Архив пока пуст'
+                all: 'Заявок пока нет', active: 'Нет активных заявок', archive: 'Закрытых заявок пока нет.'
             }[orderFilter];
             empty.style.display = selected.length ? 'none' : 'flex';
         }
@@ -1321,6 +1460,11 @@
         async function loadOrders() {
             const request = ++ordersRequest;
             const list = document.getElementById('orders-list');
+            const group = {active: 'active', archive: 'closed'}[orderFilter];
+            const params = new URLSearchParams({offset: ordersOffset});
+            if (group) params.set('group', group);
+            orderSearch.hidden = true;
+            searchStatus.textContent = '';
             for (const button of orderFilters) button.disabled = true;
             list.setAttribute('aria-busy', 'true');
             if (!list.querySelector('button.order-card')) {
@@ -1339,16 +1483,23 @@
             }
             document.getElementById('empty-orders').style.display = 'none';
             try {
-                const response = await fetch('/api/my_orders', {
+                const response = await fetch('/api/my_orders?' + params, {
                     headers: { 'X-Telegram-Init-Data': tg.initData || '' }
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'Не удалось загрузить заявки.');
                 if (request !== ordersRequest) return;
                 loadedOrders = data.orders || [];
+                orderSearch.hidden = orderFilter !== 'archive' || !(loadedOrders.length || ordersOffset);
+                previousOrders.hidden = ordersOffset === 0;
+                nextOrders.hidden = !data.has_more;
                 renderOrders();
             } catch (error) {
-                if (request === ordersRequest && !list.querySelector('button.order-card')) list.textContent = error.message;
+                if (request === ordersRequest) {
+                    list.textContent = error.message;
+                    nextOrders.hidden = true;
+                    previousOrders.hidden = ordersOffset === 0;
+                }
             } finally {
                 if (request === ordersRequest) {
                     list.removeAttribute('aria-busy');
@@ -1607,6 +1758,6 @@
 
 <script src="/static/exchange-wizard.js?v=rate-actions-1"></script>
 <script src="/static/swap-wizard.js?v=rate-actions-1"></script>
-<script src="/static/language.js?v=sale-layout-1"></script>
+<script src="/static/language.js?v=account-1"></script>
 </body>
 </html>

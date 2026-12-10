@@ -507,19 +507,28 @@ async def aml_check(
 @app.get("/api/my_orders")
 def get_my_orders(
     response: Response,
+    group: Optional[Literal["active", "closed"]] = None,
+    order_id: Optional[int] = Query(None, ge=1, le=999999999999999999),
+    offset: int = Query(0, ge=0, le=1000000),
     telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data"),
 ):
-    from bot import get_user_orders
+    from bot import ACTIVE_ORDER_STATUSES, CLOSED_ORDER_STATUSES, expire_overdue_sell_orders, get_user_orders
     telegram_id = miniapp_order_owner(telegram_init_data)
     blocked = is_user_blocked(telegram_id)
-    orders = get_user_orders(telegram_id, limit=20, include_sale_details=True)
+    if order_id is not None and group != "closed":
+        raise HTTPException(400, "Поиск доступен только среди закрытых заявок.")
+    if group:
+        expire_overdue_sell_orders()
+    statuses = {"active": ACTIVE_ORDER_STATUSES, "closed": CLOSED_ORDER_STATUSES}.get(group)
+    orders = get_user_orders(telegram_id, limit=21, include_sale_details=True,
+                             statuses=statuses, order_id=order_id, offset=offset)
     now = datetime.now(timezone.utc)
     result = []
-    for row in orders:
-        order_id, currency, target, amount, _, total, _, status, created_at, order_type, network, method, expiry, address, memo = row
+    for row in orders[:20]:
+        order_id, currency, target, amount, rate, total, _, status, created_at, order_type, network, method, expiry, address, memo = row
         order = {
             "id": order_id, "from_currency": currency, "to_currency": target,
-            "amount": amount, "total": total, "status": status, "created_at": created_at,
+            "amount": amount, "total": total, "rate": rate, "order_type": order_type, "status": status, "created_at": created_at,
         }
         if order_type == "sell":
             order.update(network=network, payment_method=method, expires_at=expiry)
@@ -535,7 +544,7 @@ def get_my_orders(
                         order.update(deposit_address=address, deposit_memo=memo)
         result.append(order)
     response.headers["Cache-Control"] = "no-store"
-    return {"orders": result}
+    return {"orders": result, "has_more": len(orders) > 20}
 
 @app.get("/api/avatar")
 def get_avatar(telegram_id: int):
