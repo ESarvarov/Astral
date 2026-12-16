@@ -22,6 +22,7 @@ from telegram.ext import Application
 
 from publicaml import ScreeningUnavailable, check_tron_address, format_screening
 import account_preferences as preferences
+import buy_demo
 from swap_test_adapter import ROUTE as TEST_SWAP_ROUTE
 from miniapp_swap import StaleScreen, init_sessions, swap_screen
 from wallet_address import valid_currency_address, valid_wallet_address
@@ -51,6 +52,7 @@ from bot import (
     update_order_tx_hash,
     init_db,
     is_user_blocked,
+    is_admin,
     publicaml_enabled,
     register_user,
     run_db,
@@ -295,6 +297,7 @@ class BuyOrderRequest(SaleQuoteRequest):
     payment_method: str
     wallet: str = Field(..., min_length=1, max_length=128)
     quoted_rate: float = Field(..., gt=0, allow_inf_nan=False)
+    demo_request_id: Optional[str] = Field(None, pattern=r"^[a-f0-9]{32}$")
 
 
 @app.post("/api/buy/quote")
@@ -335,17 +338,45 @@ def create_buy_order(payload: BuyOrderRequest,
     validate_buy_network(payload.currency, payload.network)
     check_buy_address(BuyAddress(wallet=payload.wallet, network=payload.network))
     details = get_buy_payment_details(payload.payment_method)
-    if not details:
+    if not details and not is_admin(owner):
         raise HTTPException(503, "Реквизиты для оплаты пока недоступны. Заявка не создана.")
     quote = buy_quote(payload)
     if quote["rate"] != payload.quoted_rate:
         raise HTTPException(409, "Курс изменился. Подтвердите новый расчёт.")
+    if not details:
+        data = {
+            "payment_method": payload.payment_method, "currency": payload.currency, "network": payload.network,
+            "wallet": payload.wallet.strip(), "pay_amount": quote["fiat"], "receive_amount": quote["crypto"],
+            "rate": quote["rate"],
+        }
+        try:
+            with get_conn() as conn:
+                return buy_demo.create_demo(conn, owner, payload.demo_request_id, data)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
     register_user(owner)
     order_id = save_order(telegram_id=owner, from_currency="RUB", to_currency=payload.currency,
                           amount=quote["fiat"], rate=quote["rate"], total=quote["crypto"],
                           wallet_address=payload.wallet.strip(), order_type="buy",
                           network=payload.network, payment_method=payload.payment_method)
     return {"id": order_id, "status": STATUS_PENDING, "details": details}
+
+
+class DemoBuyAction(BaseModel):
+    action: Literal["paid", "receipt", "approve", "deliver"]
+
+
+@app.post("/api/buy/demo/{order_id}")
+def update_demo_buy(order_id: str, payload: DemoBuyAction,
+                    telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
+    owner = sale_owner(telegram_init_data)
+    if not is_admin(owner):
+        raise HTTPException(403, "Тестовая покупка доступна администраторам.")
+    try:
+        with get_conn() as conn:
+            return buy_demo.advance_demo(conn, owner, order_id, payload.action)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @app.post("/api/sell/orders")

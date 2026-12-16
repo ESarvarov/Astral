@@ -270,6 +270,31 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(keyboard_message_id, self.telegram.deleted)
             self.assertIn(bot.BUTTON_BUY, [b["text"] for row in self.telegram.sent[-1]["reply_markup"]["keyboard"] for b in row])
 
+    async def test_demo_buy_from_currency_to_completion(self):
+        with patch.object(bot, "is_admin", side_effect=lambda user: user == 100), patch.object(
+            bot, "get_effective_exchange_rates", return_value={"USDT": 1, "RUB": 0.01}
+        ):
+            await self.send(bot.BUTTON_BUY)
+            for data in ("buy_cur:USDT", "buy_net:TRC20", "buy_pay:СБП", "buy_mode:fiat"):
+                await self.press(data, user=100)
+            await self.send("500")
+            await self.press("buy_rate:confirm", user=100)
+            await self.send(ADDRESS)
+            await self.press("buy_wallet:confirm", user=100)
+            await self.press("buy_final:create", user=100)
+            self.assertIn("TEST-SBP", self.telegram.edited[-1]["text"])
+            for label, status in (
+                ("Я оплатил (тест)", "Ожидает тестового чека"),
+                ("Отправить тестовый чек", "ожидает проверки"),
+                ("Подтвердить оплату (тест)", "Подготовка к отправке"),
+                ("Подтвердить отправку (тест)", "Тестовая заявка выполнена"),
+            ):
+                rows = self.telegram.edited[-1]["reply_markup"]["inline_keyboard"]
+                button = next(b for row in rows for b in row if b["text"] == label)
+                await self.press(button["callback_data"], user=100)
+                self.assertIn(status, self.telegram.edited[-1]["text"])
+            self.assertEqual(bot.get_user_orders(100), [])
+
     async def test_buy_favorites_require_explicit_selection_and_confirmation(self):
         from account_preferences import save_favorite
         bot.account_preferences_call(save_favorite, 100, "USDT", "TRC20", ADDRESS)

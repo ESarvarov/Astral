@@ -16,6 +16,7 @@ from uuid import uuid4
 from publicaml import ScreeningUnavailable, check_tron_address, format_screening
 from swap_flow import SwapDraft
 import account_preferences as preferences
+import buy_demo
 from swap_test_adapter import DESTINATION as TEST_SWAP_DESTINATION, TestSwapAdapter
 from wallet_address import valid_currency_address, valid_wallet_address
 
@@ -659,6 +660,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str)
 def init_db() -> None:
     with sqlite3.connect(DB_PATH) as conn:
         preferences.init_preferences(conn)
+        buy_demo.init_demo(conn)
         cur = conn.cursor()
         cur.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -2172,7 +2174,9 @@ async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["buy_draft"] = {"step": "currency"}
     
     # Меняем нижнюю клавиатуру на "Назад" и "В меню"
-    await show_exchange_keyboard(context, update.effective_chat.id, "Начинаем покупку...")
+    await show_exchange_keyboard(context, update.effective_chat.id,
+                                 "Начинаем тестовую покупку…" if is_admin(update.effective_user.id)
+                                 else "Начинаем покупку...")
     
     await send_buy_currency_keyboard(partial(render_exchange_screen, update, context, message.reply_text, True))
     return BUY_CURRENCY
@@ -2523,6 +2527,49 @@ def get_buy_payment_details(payment_method: str) -> Optional[str]:
     return None
 
 
+async def show_demo_purchase(update, context, order):
+    buttons = []
+    if order["action"]:
+        buttons.append([InlineKeyboardButton(
+            order["next_label"], callback_data=f"buy_test:{order['id']}:{order['action']}",
+        )])
+    text = (
+        "ТЕСТОВАЯ ПОКУПКА. Не переводите деньги.\n\n"
+        f"Тестовая заявка {order['id'][:8]}\nСтатус: {order['status']}\n"
+        f"Сумма: {order['pay_amount']:.2f} RUB\nСпособ: {order['payment_method']}\n"
+        f"Получение: {order['receive_amount']:.8g} {order['currency']} · {order['network']}\n"
+        f"Адрес получения: {order['wallet']}"
+    )
+    if order["stage"] == "payment":
+        text += f"\nТестовые реквизиты: {order['details']}"
+    await render_exchange_screen(
+        update, context, update.callback_query.edit_message_text, True, text,
+        reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(buttons)),
+    )
+    return BUY_PAYMENT_WAIT
+
+
+async def demo_purchase_callback(update, context):
+    query = update.callback_query
+    owner = update.effective_user.id
+    if not is_admin(owner) or is_user_blocked(owner):
+        await query.answer("Тестовая покупка доступна администраторам.", show_alert=True)
+        return None
+    _, order_id, action = query.data.split(":")
+    try:
+        order = await run_db(account_preferences_call, buy_demo.advance_demo, owner, order_id, action)
+    except LookupError:
+        await query.answer("Тестовая заявка не найдена.", show_alert=True)
+        return None
+    await query.answer()
+    try:
+        return await show_demo_purchase(update, context, order)
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).casefold():
+            raise
+        return BUY_PAYMENT_WAIT
+
+
 async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
@@ -2546,6 +2593,16 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         )
         return BUY_WALLET_INPUT
     details = get_buy_payment_details(draft["payment_method"])
+    owner = update.effective_user.id
+    if not details and is_admin(owner) and not is_user_blocked(owner):
+        order_data = {key: draft[key] for key in
+                      ("payment_method", "currency", "network", "wallet", "pay_amount", "receive_amount", "rate")}
+        order = await run_db(account_preferences_call, buy_demo.create_demo, owner,
+                             draft.setdefault("demo_request_id", uuid4().hex), order_data)
+        state = await show_demo_purchase(update, context, order)
+        context.user_data.pop("buy_draft", None)
+        context.user_data.pop("buy_last_state", None)
+        return state
     if not details:
         await render_exchange_screen(update, context, query.edit_message_text, True,
             "Ошибка: реквизиты для оплаты не выдались. Выберите другой способ оплаты",
@@ -6472,11 +6529,15 @@ def main() -> None:
 
     # --- Пользовательский диалог ---
     main_section_handler = MessageHandler(menu_button_filter(MAIN_SECTION_LABELS), select_main_menu_section)
+    demo_purchase_handler = CallbackQueryHandler(
+        demo_purchase_callback, pattern=r"^buy_test:[0-9a-f]{32}:(?:paid|receipt|approve|deliver)$",
+    )
     conv_handler = ConversationHandler(
         entry_points=[
             CommandHandler("start", start),
             main_section_handler,
             CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:resume$"),
+            demo_purchase_handler,
             MessageHandler(menu_button_filter(CLIENT_MENU_LABELS), refresh_exchange_menu),
             CallbackQueryHandler(refresh_exchange_menu, pattern=STALE_EXCHANGE_CALLBACK),
         ],
@@ -6486,6 +6547,7 @@ def main() -> None:
                 MessageHandler(filters.TEXT & ~filters.COMMAND, closed_order_search),
             ],
             CHOOSING: [
+                demo_purchase_handler,
                 CommandHandler("start", start),
                 CommandHandler("exchange", exchange_command),
                 CommandHandler("rates", rates),
@@ -6608,6 +6670,7 @@ def main() -> None:
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_PAYMENT_WAIT: [
+                demo_purchase_handler,
                 main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_PAYMENT_WAIT), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_paid_callback, pattern=r"^buy_paid:|^buy_menu$"),

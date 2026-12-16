@@ -26,6 +26,20 @@
 Звук уведомлений о статусе заявки выключен.|Order status notification sounds are off.
 Выключить звук|Mute notifications
 Включить звук|Unmute notifications
+Тестовая покупка|Test purchase
+ТЕСТОВАЯ ПОКУПКА. Не переводите деньги.|TEST PURCHASE. Do not send money.
+Тестовая заявка|Test order
+Тестовые реквизиты|Test payment details
+Ожидает тестовой оплаты|Awaiting test payment
+Я оплатил (тест)|I've paid (test)
+Ожидает тестового чека|Awaiting a test receipt
+Отправить тестовый чек|Submit a test receipt
+Тестовый чек получен, ожидает проверки|Test receipt received, awaiting review
+Подтвердить оплату (тест)|Confirm payment (test)
+Тестовая оплата подтверждена. Подготовка к отправке|Test payment confirmed. Preparing delivery
+Подтвердить отправку (тест)|Confirm delivery (test)
+Тестовая заявка выполнена|Test order completed
+Новая покупка|New purchase
 Мои заявки|My orders
 64 символа (0–9, A–F)|64 characters (0–9, A–F)
 Отправьте TX Hash из 64 символов (0–9, A–F), без префикса 0x. Сам хеш не подтверждает поступление.|Enter a 64-character TX hash (0–9, A–F) without the 0x prefix. A hash alone does not confirm receipt.

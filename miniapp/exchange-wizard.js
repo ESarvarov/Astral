@@ -52,7 +52,7 @@ function exchangeWizard(mode) {
     const next = element('next');
     const note = element('note');
     const titles = sell ? ['Выберите криптовалюту', 'Как получить рубли?', 'Укажите сумму', 'Проверьте расчёт', 'Куда перевести рубли?', 'Проверьте реквизиты', 'Подтвердите продажу'] : ['Выберите криптовалюту', 'Способ оплаты', 'Укажите сумму', 'Проверьте расчёт', 'Куда зачислить монеты?', 'Проверьте адрес', 'Подтвердите покупку'];
-    let config, quote, order, previewTimer, busy = false, step = 0;
+    let config, quote, order, previewTimer, demoRequestId, busy = false, step = 0;
     const draft = {currency: '', network: '', payment_method: '', amount_mode: sell ? 'crypto' : 'fiat', amount: '', wallet: ''};
 
     function field(label, key, choices, placeholder, container = body) {
@@ -426,6 +426,23 @@ function exchangeWizard(mode) {
         element('step').textContent = 'Шаг ' + current + ' из ' + count;
         element('title').textContent = order ? 'Заявка №' + order.id : titles[step];
         if (!config) { next.textContent = 'Повторить'; return; }
+        if (order?.test) {
+            element('title').textContent = 'Тестовая покупка';
+            element('step').textContent = order.status;
+            const rows = [
+                ['Режим', 'ТЕСТОВАЯ ПОКУПКА. Не переводите деньги.'],
+                ['Тестовая заявка', order.id.slice(0, 8)],
+                ['Сумма', order.pay_amount.toFixed(2) + ' RUB'],
+                ['Способ оплаты', order.payment_method],
+                ['Получение', order.receive_amount + ' ' + order.currency],
+                ['Сеть', order.network],
+                ['Адрес', order.wallet]
+            ];
+            if (order.stage === 'payment') rows.push(['Тестовые реквизиты', order.details]);
+            summary(rows);
+            next.textContent = order.next_label || 'Новая покупка';
+            return;
+        }
         if (order) {
             summary(sell ? [['Статус при создании', order.status]] : [['Статус', order.status], ['Реквизиты', order.details]]);
             next.textContent = 'К заявкам';
@@ -495,6 +512,15 @@ function exchangeWizard(mode) {
                 if (sell && !configData.sale) throw Error();
                 if (!Object.keys(data?.networks || {}).length || !data.methods?.length) throw Error();
                 config = data;
+            } else if (order?.test) {
+                if (order.action) {
+                    order = await saleRequest('/api/buy/demo/' + order.id, {action:order.action});
+                } else {
+                    order = null;
+                    step = 0;
+                    demoRequestId = null;
+                    Object.assign(draft, {wallet:'', amount:''});
+                }
             } else if (order) {
                 order = null; step = 0; draft.wallet = ''; draft.amount = '';
                 const tab = document.querySelector('[data-nav-tab="orders"]');
@@ -512,17 +538,21 @@ function exchangeWizard(mode) {
                     await saleRequest('/api/buy/address', {network:draft.network, wallet:draft.wallet.trim()});
                 }
                 if (step === 6) {
+                    if (!sell && !demoRequestId) {
+                        demoRequestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                            byte => byte.toString(16).padStart(2, '0')).join('');
+                    }
                     order = await saleRequest('/api/' + mode + '/orders', sell ? {
                         ...payload, payment_method:draft.payment_method, quoted_rate:quote.rate, quoted_commission:quote.commission_percent,
                         wallet_address:draft.payment_method === 'card' ? draft.wallet.trim() : ''
-                    } : {...payload, payment_method:draft.payment_method, wallet:draft.wallet, quoted_rate:quote.rate});
+                    } : {...payload, payment_method:draft.payment_method, wallet:draft.wallet, quoted_rate:quote.rate, demo_request_id:demoRequestId});
                     if (sell) showSaleDeposit(order);
                 } else if (step === quoteStep) step = 3;
                 else step += sell && step === 3 && draft.payment_method === 'qr' ? 3 : 1;
             }
             render();
         } catch (error) {
-            if (error.status === 409) { step = 0; render(); }
+            if (error.status === 409) { step = 0; demoRequestId = null; render(); }
             note.textContent = error.message && error.message !== 'Failed to fetch' ? error.message : 'Не удалось получить данные. Попробуйте ещё раз.';
             if (!config) next.textContent = 'Повторить';
             if (step === 6 && error.status === 503) {
@@ -536,6 +566,7 @@ function exchangeWizard(mode) {
     }
     back.onclick = () => {
         if (busy) return;
+        demoRequestId = null;
         if (back.dataset.payment) step = 0;
         else if (sell && step === 6 && draft.payment_method === 'qr') step = 3;
         else if (step === 3) step = 0;
