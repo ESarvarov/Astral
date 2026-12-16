@@ -171,21 +171,21 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
         step("network")
         self.assertEqual(screen["stage"], "route")
 
-    def test_miniapp_demo_purchase_end_to_end_and_admin_only(self):
+    def test_miniapp_demo_purchase_available_to_every_owner(self):
         client = TestClient(miniapp_server.app)
         owner = self.signed_headers(101)
-        other_admin = self.signed_headers(202)
+        other_user = self.signed_headers(202)
         client_user = self.signed_headers(303)
         amount = {"currency":"USDT", "network":"TRC20", "amount_mode":"fiat", "amount":500}
-        with patch.object(miniapp_server, "is_admin", side_effect=lambda user: user in (101, 202)), patch.object(
-            miniapp_server, "get_effective_exchange_rates", return_value={"USDT":1, "RUB":0.01}
-        ):
+        with patch.object(miniapp_server, "get_effective_exchange_rates", return_value={"USDT":1, "RUB":0.01}):
             quote = client.post("/api/buy/quote", json=amount).json()
             address = {"network":"TRC20", "wallet":"TQKoDq5aCrWAciiNtete5pDYVN38i4qFN1"}
             self.assertEqual(client.post("/api/buy/address", json=address).status_code, 200)
             payload = {**amount, **address, "quoted_rate":quote["rate"], "payment_method":"Карта РФ",
                        "demo_request_id":"a" * 32}
-            self.assertEqual(client.post("/api/buy/orders", headers=client_user, json=payload).status_code, 503)
+            another = client.post("/api/buy/orders", headers=client_user, json=payload)
+            self.assertEqual(another.status_code, 200)
+            self.assertTrue(another.json()["test"])
             response = client.post("/api/buy/orders", headers=owner, json=payload)
             self.assertEqual(response.status_code, 200, response.text)
             demo = response.json()
@@ -193,8 +193,10 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(demo["test"])
             self.assertEqual(client.post("/api/buy/orders", headers=owner, json=payload).json()["id"], demo["id"])
             url = "/api/buy/demo/" + demo["id"]
-            self.assertEqual(client.post(url, headers=other_admin, json={"action":"paid"}).status_code, 404)
-            self.assertEqual(client.post(url, headers=client_user, json={"action":"paid"}).status_code, 403)
+            self.assertEqual(client.post(url, headers=other_user, json={"action":"paid"}).status_code, 404)
+            self.assertEqual(client.post(url, headers=client_user, json={"action":"paid"}).status_code, 404)
+            with patch.object(miniapp_server, "is_user_blocked", return_value=True):
+                self.assertEqual(client.post(url, headers=owner, json={"action":"paid"}).status_code, 403)
             self.assertEqual(client.post(url, headers=owner, json={"action":"deliver"}).json()["stage"], "payment")
             for action, expected in (("paid", "receipt"), ("receipt", "review"),
                                      ("approve", "sending"), ("deliver", "done")):

@@ -2174,9 +2174,7 @@ async def buy_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["buy_draft"] = {"step": "currency"}
     
     # Меняем нижнюю клавиатуру на "Назад" и "В меню"
-    await show_exchange_keyboard(context, update.effective_chat.id,
-                                 "Начинаем тестовую покупку…" if is_admin(update.effective_user.id)
-                                 else "Начинаем покупку...")
+    await show_exchange_keyboard(context, update.effective_chat.id, "Начинаем покупку...")
     
     await send_buy_currency_keyboard(partial(render_exchange_screen, update, context, message.reply_text, True))
     return BUY_CURRENCY
@@ -2552,8 +2550,8 @@ async def show_demo_purchase(update, context, order):
 async def demo_purchase_callback(update, context):
     query = update.callback_query
     owner = update.effective_user.id
-    if not is_admin(owner) or is_user_blocked(owner):
-        await query.answer("Тестовая покупка доступна администраторам.", show_alert=True)
+    if is_user_blocked(owner):
+        await query.answer("Ваш аккаунт заблокирован.", show_alert=True)
         return None
     _, order_id, action = query.data.split(":")
     try:
@@ -2594,7 +2592,7 @@ async def buy_final_create(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return BUY_WALLET_INPUT
     details = get_buy_payment_details(draft["payment_method"])
     owner = update.effective_user.id
-    if not details and is_admin(owner) and not is_user_blocked(owner):
+    if not details and not is_user_blocked(owner):
         order_data = {key: draft[key] for key in
                       ("payment_method", "currency", "network", "wallet", "pay_amount", "receive_amount", "rate")}
         order = await run_db(account_preferences_call, buy_demo.create_demo, owner,

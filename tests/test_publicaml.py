@@ -271,7 +271,7 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(bot.BUTTON_BUY, [b["text"] for row in self.telegram.sent[-1]["reply_markup"]["keyboard"] for b in row])
 
     async def test_demo_buy_from_currency_to_completion(self):
-        with patch.object(bot, "is_admin", side_effect=lambda user: user == 100), patch.object(
+        with patch.object(bot, "is_admin", return_value=False), patch.object(
             bot, "get_effective_exchange_rates", return_value={"USDT": 1, "RUB": 0.01}
         ):
             await self.send(bot.BUTTON_BUY)

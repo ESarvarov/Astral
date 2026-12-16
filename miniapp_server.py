@@ -52,7 +52,6 @@ from bot import (
     update_order_tx_hash,
     init_db,
     is_user_blocked,
-    is_admin,
     publicaml_enabled,
     register_user,
     run_db,
@@ -338,8 +337,6 @@ def create_buy_order(payload: BuyOrderRequest,
     validate_buy_network(payload.currency, payload.network)
     check_buy_address(BuyAddress(wallet=payload.wallet, network=payload.network))
     details = get_buy_payment_details(payload.payment_method)
-    if not details and not is_admin(owner):
-        raise HTTPException(503, "Реквизиты для оплаты пока недоступны. Заявка не создана.")
     quote = buy_quote(payload)
     if quote["rate"] != payload.quoted_rate:
         raise HTTPException(409, "Курс изменился. Подтвердите новый расчёт.")
@@ -370,8 +367,6 @@ class DemoBuyAction(BaseModel):
 def update_demo_buy(order_id: str, payload: DemoBuyAction,
                     telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
     owner = sale_owner(telegram_init_data)
-    if not is_admin(owner):
-        raise HTTPException(403, "Тестовая покупка доступна администраторам.")
     try:
         with get_conn() as conn:
             return buy_demo.advance_demo(conn, owner, order_id, payload.action)
