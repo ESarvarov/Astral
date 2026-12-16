@@ -15,6 +15,17 @@
 Покупка криптовалюты|Buy cryptocurrency
 Продажа криптовалюты|Sell cryptocurrency
 Заявки|Orders
+Избранное|Favorites
+⭐ Выбрать из избранного|⭐ Choose a saved address
+⭐ Сохранить в избранное|⭐ Save address
+Адрес сохранён в избранном.|Address saved.
+Сохранённых адресов нет. Добавить адрес можно при подтверждении адреса.|No saved addresses. You can save an address at the confirmation step.
+Удалить адрес|Remove address
+Настройки уведомлений|Notification settings
+Звук уведомлений о статусе заявки включён.|Order status notification sounds are on.
+Звук уведомлений о статусе заявки выключен.|Order status notification sounds are off.
+Выключить звук|Mute notifications
+Включить звук|Unmute notifications
 Мои заявки|My orders
 64 символа (0–9, A–F)|64 characters (0–9, A–F)
 Отправьте TX Hash из 64 символов (0–9, A–F), без префикса 0x. Сам хеш не подтверждает поступление.|Enter a 64-character TX hash (0–9, A–F) without the 0x prefix. A hash alone does not confirm receipt.

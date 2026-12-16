@@ -34,6 +34,10 @@ const startSwap = (() => {
             input.placeholder = stage === 'amount' ? '0' : stage === 'tx_hash' ? '64 символа (0–9, A–F)' : screen.example;
             controls.append(input);
             if (screen.example) button('Вставить тестовый адрес', () => { input.value = screen.example; });
+            if (stage === 'address' && screen.favorites?.length) {
+                button('⭐ Выбрать из избранного', () => showFavoritePicker(controls, screen.favorites,
+                    entry => send('favorite', String(entry.id))));
+            }
             const submit = () => send('enter', input.value);
             button('Далее', submit, true);
             input.onkeydown = e => { if (e.key === 'Enter') submit(); };

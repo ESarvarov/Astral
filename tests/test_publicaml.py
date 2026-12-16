@@ -104,6 +104,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
 
 class TelegramStub(BaseRequest):
     def __init__(self):
+        self.edited = []
         self.deleted = []
         self.sent = []
         self.changed = asyncio.Event()
@@ -133,7 +134,10 @@ class TelegramStub(BaseRequest):
         elif endpoint == "deleteMessage":
             self.deleted.append(request_data.parameters["message_id"])
             result = True
-        elif endpoint in ("answerCallbackQuery", "editMessageText"):
+        elif endpoint == "editMessageText":
+            self.edited.append(request_data.parameters)
+            result = True
+        elif endpoint == "answerCallbackQuery":
             result = True
         else:
             raise AssertionError(f"Unexpected Telegram call: {endpoint}")
@@ -265,6 +269,49 @@ class TelegramFlowTests(unittest.IsolatedAsyncioTestCase):
             await self.send(bot.BUTTON_BACK_TO_MENU)
             self.assertIn(keyboard_message_id, self.telegram.deleted)
             self.assertIn(bot.BUTTON_BUY, [b["text"] for row in self.telegram.sent[-1]["reply_markup"]["keyboard"] for b in row])
+
+    async def test_buy_favorites_require_explicit_selection_and_confirmation(self):
+        from account_preferences import save_favorite
+        bot.account_preferences_call(save_favorite, 100, "USDT", "TRC20", ADDRESS)
+        with patch.object(bot, "get_effective_exchange_rates", return_value={"USDT": 1, "RUB": 0.01}):
+            await self.send(bot.BUTTON_BUY)
+            for data in ("buy_cur:USDT", "buy_net:TRC20", "buy_pay:СБП", "buy_mode:fiat"):
+                await self.press(data, user=100)
+            await self.send("500")
+            await self.press("buy_rate:confirm", user=100)
+            address_screen = self.telegram.edited[-1]
+            self.assertIn("buy_address:favorites", str(address_screen["reply_markup"]))
+            self.assertNotIn("wallet", self.app.user_data[100]["buy_draft"])
+            await self.press("buy_address:favorites", user=100)
+            pick = self.telegram.edited[-1]["reply_markup"]["inline_keyboard"][0][0]
+            self.assertEqual(pick["text"], ADDRESS)
+            await self.press(pick["callback_data"], user=100)
+            self.assertIn(ADDRESS, self.telegram.edited[-1]["text"])
+            self.assertIn("buy_wallet:confirm", str(self.telegram.edited[-1]["reply_markup"]))
+            await self.press("buy_address:network", user=100)
+            self.assertNotIn("wallet", self.app.user_data[100]["buy_draft"])
+            self.assertNotIn("pay_amount", self.app.user_data[100]["buy_draft"])
+
+    async def test_swap_favorite_is_filtered_and_requires_confirmation(self):
+        from account_preferences import save_favorite
+        from swap_test_adapter import DESTINATION, ROUTE
+
+        bot.account_preferences_call(save_favorite, 100, ROUTE.target, ROUTE.target_network, DESTINATION)
+        draft = bot.SwapDraft()
+        draft.selection = [ROUTE.source, ROUTE.source_network, ROUTE.target, ROUTE.target_network]
+        draft.stage = "address"
+        self.app.user_data[100]["swap_draft"] = draft
+        await self.send(bot.BUTTON_SWAP)
+        rows = self.telegram.sent[-1]["reply_markup"]["inline_keyboard"]
+        button = next(b for row in rows for b in row if b["text"] == "⭐ Выбрать из избранного")
+        await self.press(button["callback_data"], user=100)
+        self.assertEqual(draft.stage, "address")
+        pick = self.telegram.edited[-1]["reply_markup"]["inline_keyboard"][1][0]
+        self.assertEqual(pick["text"], DESTINATION)
+        await self.press(pick["callback_data"], user=100)
+        self.assertEqual(draft.stage, "verify")
+        self.assertIsNone(draft.order)
+        self.assertIn(DESTINATION, self.telegram.edited[-1]["text"])
 
     async def test_swap_address_shows_example_even_after_invalid_input(self):
         from swap_test_adapter import DESTINATION, ROUTE

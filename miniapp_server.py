@@ -21,6 +21,8 @@ from telegram.error import TelegramError
 from telegram.ext import Application
 
 from publicaml import ScreeningUnavailable, check_tron_address, format_screening
+import account_preferences as preferences
+from swap_test_adapter import ROUTE as TEST_SWAP_ROUTE
 from miniapp_swap import StaleScreen, init_sessions, swap_screen
 from wallet_address import valid_currency_address, valid_wallet_address
 
@@ -435,6 +437,41 @@ def report_sale_sent(
     if is_sell_order_expired(order_id):
         raise HTTPException(status_code=409, detail="Срок отправки по заявке истёк.")
     raise HTTPException(status_code=409, detail="Заявка больше не ожидает перевод. Проверьте её статус.")
+
+
+class PreferenceAction(BaseModel):
+    action: Literal["list", "add", "delete", "sound"]
+    asset: Optional[str] = Field(None, max_length=24)
+    network: Optional[str] = Field(None, max_length=32)
+    address: Optional[str] = Field(None, max_length=128)
+    favorite_id: Optional[int] = Field(None, ge=1, le=9223372036854775807)
+    sound: Optional[bool] = None
+
+
+@app.post("/api/account/preferences")
+def account_preferences(payload: PreferenceAction,
+                        telegram_init_data: Optional[str] = Header(None, alias="X-Telegram-Init-Data")):
+    owner = sale_owner(telegram_init_data)
+    with get_conn() as conn:
+        if payload.action == "add":
+            pair = (payload.asset, payload.network)
+            if (pair != (TEST_SWAP_ROUTE.target, TEST_SWAP_ROUTE.target_network)
+                    and payload.network not in CRYPTO_NETWORKS.get(payload.asset, ())):
+                raise HTTPException(400, "Выберите поддерживаемый актив и сеть.")
+            if not payload.address:
+                raise HTTPException(400, "Введите адрес кошелька.")
+            try:
+                preferences.save_favorite(conn, owner, *pair, payload.address.strip())
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+        elif payload.action == "delete" and payload.favorite_id is not None:
+            preferences.delete_favorite(conn, owner, payload.favorite_id)
+        elif payload.action == "sound" and payload.sound is not None:
+            preferences.set_notification_sound(conn, owner, payload.sound)
+        return {
+            "favorites": preferences.favorite_addresses(conn, owner, payload.asset, payload.network),
+            "sound": preferences.notification_sound(conn, owner),
+        }
 
 
 class SwapAction(BaseModel):

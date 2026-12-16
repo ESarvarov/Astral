@@ -4,6 +4,7 @@ from dataclasses import asdict
 from decimal import Decimal
 from uuid import uuid4
 
+import account_preferences as preferences
 from swap_flow import Quote, Settlement, SwapDraft
 from swap_test_adapter import DESTINATION, FixtureOrder, TestSwapAdapter
 
@@ -52,6 +53,17 @@ def swap_screen(conn, owner, action, revision="", value=""):
     message = ""
     if action == "open":
         draft.paused = False
+    elif action == "favorite" and draft.stage == "address":
+        route = draft.route()
+        favorites = preferences.favorite_addresses(conn, owner, route.target, route.target_network)
+        favorite = next((f for f in favorites if str(f["id"]) == value), None)
+        if not favorite:
+            raise ValueError("Сохранённый адрес недоступен.")
+        draft.enter(adapter, favorite["address"], owner)
+    elif action == "save_favorite" and draft.stage == "verify":
+        route = draft.route()
+        preferences.save_favorite(conn, owner, route.target, route.target_network, draft.address)
+        message = "Адрес сохранён в избранном."
     elif action == "enter":
         draft.enter(adapter, value.strip(), owner)
     elif action == "demonew" and draft.stage in ("completed", "manual"):
@@ -81,5 +93,11 @@ def swap_screen(conn, owner, action, revision="", value=""):
                   settlement=asdict(draft.settlement) if draft.settlement else None)
     state = json.dumps({"draft": fields, "order": asdict(adapter.orders[draft.order[0]]) if draft.order else None}, default=str)
     conn.execute("INSERT OR REPLACE INTO miniapp_swap VALUES (?,?,?)", (owner, token, state))
+    favorites = []
+    if draft.stage == "address":
+        route = draft.route()
+        favorites = preferences.favorite_addresses(conn, owner, route.target, route.target_network)
+    if draft.stage == "verify":
+        actions.insert(1, ("⭐ Сохранить в избранное", "save_favorite"))
     return dict(stage=draft.stage, depth=len(draft.selection), text=text, actions=actions,
-                revision=token, note=message, example=DESTINATION if draft.stage == "address" else "")
+                revision=token, note=message, favorites=favorites, example=DESTINATION if draft.stage == "address" else "")

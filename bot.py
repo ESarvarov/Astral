@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from publicaml import ScreeningUnavailable, check_tron_address, format_screening
 from swap_flow import SwapDraft
+import account_preferences as preferences
 from swap_test_adapter import DESTINATION as TEST_SWAP_DESTINATION, TestSwapAdapter
 from wallet_address import valid_currency_address, valid_wallet_address
 
@@ -657,6 +658,7 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str)
 
 def init_db() -> None:
     with sqlite3.connect(DB_PATH) as conn:
+        preferences.init_preferences(conn)
         cur = conn.cursor()
         cur.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -1795,13 +1797,7 @@ async def buy_back(update: Update, context: ContextTypes.DEFAULT_TYPE, *, state=
         return BUY_RATE_CONFIRM
 
     elif current_state == BUY_WALLET_CONFIRM:
-        context.user_data["buy_last_state"] = BUY_WALLET_INPUT
-        await render_exchange_screen(update, context, update.effective_message.reply_text, True,
-            f"Укажите адрес кошелька для получения <b>{draft.get('currency')}</b>.\n"
-            f"Сеть: <b>{draft.get('network')}</b>.",
-            parse_mode="HTML", reply_markup=exchange_inline_navigation("buy")
-        )
-        return BUY_WALLET_INPUT
+        return await show_buy_address_input(update, context)
 
     if current_state == BUY_FINAL_CONFIRM and draft.get("wallet"):
         context.user_data["buy_last_state"] = BUY_WALLET_CONFIRM
@@ -1865,7 +1861,7 @@ async def admin_purchase_status_callback(update: Update, context: ContextTypes.D
         tg_id = row[1]
         try:
             await context.bot.send_message(
-                chat_id=tg_id,
+                chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id),
                 text=f"Статус вашей заявки #{oid} изменился на: <b>{new_status}</b>",
                 parse_mode="HTML"
             )
@@ -1940,7 +1936,7 @@ async def admin_sell_status_callback(
             reply_markup=status_keyboard_sell(oid, is_qr=is_qr),
         )
         try:
-            await context.bot.send_message(chat_id=tg_id, text=client_text, parse_mode="HTML")
+            await context.bot.send_message(chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id), text=client_text, parse_mode="HTML")
         except TelegramError:
             pass
         return A_MENU
@@ -1967,7 +1963,7 @@ async def admin_sell_status_callback(
         )
         try:
             await context.bot.send_message(
-                chat_id=tg_id,
+                chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id),
                 text=(
                     f"Сформируйте QR-код у банкомата и отправьте его фото или скриншот прямо в этот чат.\n"
                     f"Администратор обработает QR-код для снятия средств по заявке <b>#{oid}</b>. "
@@ -1999,7 +1995,7 @@ async def admin_sell_status_callback(
 
         await query.edit_message_text(f"✅ Заявка #{oid} завершена ({STATUS_DONE}).")
         try:
-            await context.bot.send_message(chat_id=tg_id, text=client_text, parse_mode="HTML")
+            await context.bot.send_message(chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id), text=client_text, parse_mode="HTML")
         except TelegramError:
             pass
         return A_MENU
@@ -2010,7 +2006,7 @@ async def admin_sell_status_callback(
         await query.edit_message_text(f"❌ Заявка #{oid} отменена ({STATUS_CANCELLED}).")
         try:
             await context.bot.send_message(
-                chat_id=tg_id,
+                chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id),
                 text=f"Ваша заявка на продажу <b>#{oid}</b> была отменена администратором.",
                 parse_mode="HTML",
             )
@@ -2042,7 +2038,7 @@ async def admin_sell_qr_time_input(
         tg_id = row[1]
         try:
             await context.bot.send_message(
-                chat_id=tg_id,
+                chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id),
                 text=(
                     f"Получение наличных по заявке <b>#{oid}</b> согласовано на <b>{agreed_time}</b>.\n"
                     f"QR-код будет сформирован у банкомата. Следуйте дальнейшим инструкциям администратора."
@@ -2355,6 +2351,73 @@ async def buy_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     context.user_data["buy_last_state"] = BUY_AMOUNT_INPUT
     return BUY_RATE_CONFIRM
 
+def account_preferences_call(function, *args):
+    with get_conn() as conn:
+        return function(conn, *args)
+
+
+async def show_buy_address_input(update, context, note="", *, choose=False):
+    draft = context.user_data["buy_draft"]
+    asset, network = draft["currency"], draft["network"]
+    favorites = await run_db(account_preferences_call, preferences.favorite_addresses,
+                             update.effective_user.id, asset, network)
+    rows = []
+    if choose and favorites:
+        text = f"Выберите сохранённый адрес для {asset} ({network}):"
+        rows += [[InlineKeyboardButton(f["address"], callback_data=f"buy_address:pick:{f['id']}")]
+                 for f in favorites[:20]]
+        rows.append([InlineKeyboardButton("Ввести вручную", callback_data="buy_address:manual")])
+    else:
+        text = f"Адрес получения\nКриптовалюта: {asset}\nСеть: {network}\n\n"
+        text += "Отправьте адрес кошелька для получения криптовалюты"
+        text += " или выберите сохранённый адрес." if favorites else "."
+        text += "\n⚠️ Убедитесь, что адрес соответствует выбранной сети."
+        if favorites:
+            rows.append([InlineKeyboardButton("⭐ Выбрать из избранного", callback_data="buy_address:favorites")])
+    rows.append([InlineKeyboardButton("Изменить сеть", callback_data="buy_address:network")])
+    send = update.callback_query.edit_message_text if update.callback_query else update.message.reply_text
+    await render_exchange_screen(
+        update, context, send, True, f"{note}\n\n{text}" if note else text,
+        reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(rows)),
+    )
+    context.user_data["buy_last_state"] = BUY_RATE_CONFIRM
+    return BUY_WALLET_INPUT
+
+
+async def buy_address_callback(update, context):
+    query = update.callback_query
+    draft = context.user_data.get("buy_draft")
+    await query.answer()
+    if not draft or not update.effective_user or is_user_blocked(update.effective_user.id):
+        return await show_menu(update, context)
+    owner = update.effective_user.id
+    action = query.data.split(":")[1]
+    if action == "network":
+        for key in ("wallet", "pay_amount", "receive_amount", "rate", "amount_mode"):
+            draft.pop(key, None)
+        context.user_data["buy_last_state"] = BUY_NETWORK
+        await render_exchange_screen(update, context, query.edit_message_text, True,
+            "Выберите сеть получения. После выбора подтвердите новый расчёт.",
+            reply_markup=exchange_inline_navigation("buy", InlineKeyboardMarkup(buy_network_keyboard(draft["currency"]))))
+        return BUY_NETWORK
+    if action == "save" and draft.get("wallet"):
+        await run_db(account_preferences_call, preferences.save_favorite,
+                     owner, draft["currency"], draft["network"], draft["wallet"])
+        await show_buy_wallet_confirmation(query.edit_message_text, draft, saved=True)
+        return BUY_WALLET_CONFIRM
+    if action == "pick":
+        favorites = await run_db(account_preferences_call, preferences.favorite_addresses,
+                                 owner, draft["currency"], draft["network"])
+        favorite = next((f for f in favorites if str(f["id"]) == query.data.split(":")[-1]), None)
+        if favorite and valid_wallet_address(favorite["address"], draft["network"]):
+            draft["wallet"] = favorite["address"]
+            context.user_data["buy_last_state"] = BUY_WALLET_INPUT
+            await show_buy_wallet_confirmation(query.edit_message_text, draft, saved=True)
+            return BUY_WALLET_CONFIRM
+        return await show_buy_address_input(update, context, "Сохранённый адрес недоступен.")
+    return await show_buy_address_input(update, context, choose=action == "favorites")
+
+
 async def buy_rate_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
@@ -2375,16 +2438,7 @@ async def buy_rate_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return BUY_AMOUNT_INPUT
         
     if action == "confirm":
-        # Экран 6: Ввод адреса
-        draft = context.user_data["buy_draft"]
-        await render_exchange_screen(update, context, query.edit_message_text, True,
-            f"Укажите адрес кошелька для получения <b>{draft['currency']}</b>.\n"
-            f"Сеть: <b>{draft['network']}</b>.\n"
-            f"Проверьте, что адрес поддерживает эту сеть. Неверный адрес или сеть могут привести к непоступлению средств.",
-            parse_mode="HTML", reply_markup=exchange_inline_navigation("buy")
-        )
-        context.user_data["buy_last_state"] = BUY_RATE_CONFIRM
-        return BUY_WALLET_INPUT
+        return await show_buy_address_input(update, context)
 
 async def buy_wallet_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.message.text:
@@ -2396,17 +2450,14 @@ async def buy_wallet_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
     wallet = update.message.text.strip()
     if not valid_wallet_address(wallet, draft["network"]):
-        await render_exchange_screen(update, context, update.message.reply_text, True,
-            f"Адрес не соответствует сети {draft['network']}. Проверьте адрес и отправьте его снова.", reply_markup=exchange_inline_navigation("buy")
-        )
-        return BUY_WALLET_INPUT
+        return await show_buy_address_input(update, context, "Проверьте адрес и отправьте его снова.")
 
     draft["wallet"] = wallet
     await show_buy_wallet_confirmation(partial(render_exchange_screen, update, context, update.message.reply_text, True), draft)
     context.user_data["buy_last_state"] = BUY_WALLET_INPUT
     return BUY_WALLET_CONFIRM
 
-async def show_buy_wallet_confirmation(send, draft):
+async def show_buy_wallet_confirmation(send, draft, *, saved=False):
     wallet = draft["wallet"]
     keyboard = [
         [InlineKeyboardButton("Подтвердить адрес", callback_data="buy_wallet:confirm")],
@@ -2414,6 +2465,9 @@ async def show_buy_wallet_confirmation(send, draft):
         [InlineKeyboardButton("В меню", callback_data="buy_menu")]
     ]
     
+    keyboard.insert(2, [InlineKeyboardButton("Изменить сеть", callback_data="buy_address:network")])
+    if not saved:
+        keyboard.insert(2, [InlineKeyboardButton("⭐ Сохранить в избранное", callback_data="buy_address:save")])
     text = (
         f"Проверьте адрес получения:\n\n"
         f"Криптовалюта: <b>{draft['currency']}</b>\n"
@@ -2434,14 +2488,9 @@ async def buy_wallet_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
     action = query.data.split(":")[1]
     
     if action == "change":
-        draft = context.user_data["buy_draft"]
-        await render_exchange_screen(update, context, query.edit_message_text, True,
-            f"Укажите адрес кошелька для получения <b>{draft['currency']}</b>.\n"
-            f"Сеть: <b>{draft['network']}</b>.",
-            parse_mode="HTML", reply_markup=exchange_inline_navigation("buy")
-        )
-        return BUY_WALLET_INPUT
-        
+        context.user_data["buy_draft"].pop("wallet", None)
+        return await show_buy_address_input(update, context)
+
     if action == "confirm":
         # Экран 8: Итоговая проверка и создание заявки
         draft = context.user_data["buy_draft"]
@@ -3837,11 +3886,22 @@ async def resume_test_swap(update, context, draft):
     return await render_swap(update, context)
 
 
-async def render_swap(update, context, note=""):
+async def render_swap(update, context, note="", *, choose_favorite=False):
     draft = context.user_data["swap_draft"]
     text, actions = draft.screen(swap_adapter)
     if draft.stage == "address":
         text += f"\n\nВведите тестовый адрес:\n{TEST_SWAP_DESTINATION}"
+        route = draft.route()
+        favorites = await run_db(account_preferences_call, preferences.favorite_addresses,
+                                 update.effective_user.id, route.target, route.target_network)
+        if choose_favorite and favorites:
+            text = f"Выберите сохранённый адрес для {route.target} ({route.target_network}):"
+            actions = [(f["address"], f"fav_{f['id']}") for f in favorites[:20]] + [
+                ("Ввести вручную", "favmanual"), ("В меню", "menu")]
+        elif favorites:
+            actions.insert(0, ("⭐ Выбрать из избранного", "favorites"))
+    elif draft.stage == "verify":
+        actions.insert(1, ("⭐ Сохранить в избранное", "favsave"))
     if draft.stage == "checking":
         actions += [("Тест: подтвердить поступление", "demoin"),
                     ("Тест: несовпадение суммы", "demomismatch")]
@@ -3888,6 +3948,24 @@ async def swap_callback(update, context):
     if draft.paused or action == "resume":
         return None
     try:
+        if action == "favorites" and draft.stage == "address":
+            return await render_swap(update, context, choose_favorite=True)
+        if action == "favmanual" and draft.stage == "address":
+            return await render_swap(update, context)
+        if action == "favsave" and draft.stage == "verify":
+            route = draft.route()
+            await run_db(account_preferences_call, preferences.save_favorite,
+                         user.id, route.target, route.target_network, draft.address)
+            return await render_swap(update, context, "Адрес сохранён в избранном.")
+        if action.startswith("fav_") and draft.stage == "address":
+            route = draft.route()
+            favorites = await run_db(account_preferences_call, preferences.favorite_addresses,
+                                     user.id, route.target, route.target_network)
+            favorite = next((f for f in favorites if str(f["id"]) == action[4:]), None)
+            if not favorite:
+                raise ValueError("Сохранённый адрес недоступен.")
+            draft.enter(swap_adapter, favorite["address"], user.id)
+            return await render_swap(update, context)
         if action == "orders" and draft.order:
             return await swap_order_overview(update, context, draft)
         if action == "demonew" and draft.stage in ("completed", "manual"):
@@ -3915,7 +3993,7 @@ LEGACY_MENU_LABELS = ("Купить криптовалюту", "Продать �
 MAIN_SECTION_LABELS = (
     BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_AML, LEGACY_BUTTON_AML,
     BUTTON_WALLET, LEGACY_BUTTON_WALLET, BUTTON_CABINET, BUTTON_RATES, BUTTON_SUPPORT,
-    BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE,
+    BUTTON_NEWS, BUTTON_REVIEW, BUTTON_MORE, BUTTON_FAVORITES, BUTTON_NOTIFICATION_SETTINGS,
 )
 CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + (
     BUTTON_BUY, BUTTON_SELL, BUTTON_SWAP, BUTTON_WALLET, LEGACY_BUTTON_WALLET, BUTTON_CABINET,
@@ -3927,7 +4005,7 @@ CLIENT_MENU_LABELS = LEGACY_MENU_LABELS + (
 STALE_EXCHANGE_CALLBACK = (
     r"^(?:buy_(?:cur|net|pay|mode|rate|wallet|final|paid|upload_receipt):|buy_menu$|"
     r"sell_(?:cur|net|pay|mode|rate|card|final|sent|txhash):|sell_(?:menu|my_orders)$|"
-    r"swap:|swap_route:|ctx:|cab:)"
+    r"swap:|swap_route:|buy_address:|prefs:|ctx:|cab:)"
 )
 
 
@@ -4021,6 +4099,48 @@ async def aml_address_input(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     return AML_ADDRESS_INPUT
 
 
+async def show_address_preferences(send, owner, section, offset=0):
+    if section == "favorites":
+        favorites = await run_db(account_preferences_call, preferences.favorite_addresses, owner)
+        rows = [[InlineKeyboardButton(f"Удалить {item['asset']} · {item['address'][:14]}…",
+                                      callback_data=f"prefs:delete:{item['id']}")]
+                for item in favorites[offset:offset + 8]]
+        pages = []
+        if offset:
+            pages.append(InlineKeyboardButton("Назад", callback_data=f"prefs:favorites:{max(0, offset - 8)}"))
+        if len(favorites) > offset + 8:
+            pages.append(InlineKeyboardButton("Далее", callback_data=f"prefs:favorites:{offset + 8}"))
+        if pages:
+            rows.append(pages)
+        text = "Избранные адреса\n\n"
+        text += ("\n\n".join(f"{f['asset']} · {f['network']}\n{f['address']}" for f in favorites[offset:offset + 8])
+                 if favorites else "Сохранённых адресов нет. Добавить адрес можно на экране подтверждения в покупке или Swap.")
+    else:
+        sound = await run_db(account_preferences_call, preferences.notification_sound, owner)
+        text = "Настройки уведомлений\n\nЗвук уведомлений о статусе заявки: " + ("включён." if sound else "выключен.")
+        rows = [[InlineKeyboardButton("Выключить звук" if sound else "Включить звук",
+                                      callback_data=f"prefs:sound:{int(not sound)}")]]
+    rows.append([InlineKeyboardButton("В меню", callback_data="prefs:menu")])
+    await send(text, reply_markup=InlineKeyboardMarkup(rows))
+    return CHOOSING
+
+
+async def address_preferences_callback(update, context):
+    query = update.callback_query
+    owner = update.effective_user.id
+    action, _, value = query.data.removeprefix("prefs:").partition(":")
+    if action == "menu" or is_user_blocked(owner):
+        return await show_menu(update, context)
+    await query.answer()
+    if action == "delete":
+        await run_db(account_preferences_call, preferences.delete_favorite, owner, int(value))
+        action, value = "favorites", "0"
+    if action == "sound":
+        await run_db(account_preferences_call, preferences.set_notification_sound, owner, value == "1")
+    return await show_address_preferences(query.edit_message_text, owner, action,
+                                          int(value) if action == "favorites" else 0)
+
+
 async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message or not update.message.text:
         return CHOOSING
@@ -4097,14 +4217,12 @@ async def handle_menu_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE
         await update.message.reply_text("ℹ️ Информация об Astral находится в разработке.")
         return CHOOSING
     if text == BUTTON_FAVORITES:
-        await update.message.reply_text("⭐ Раздел «Избранное» находится в разработке.")
-        return CHOOSING
+        return await show_address_preferences(update.message.reply_text, update.effective_user.id, "favorites")
     if text == BUTTON_MY_TICKETS:
         await update.message.reply_text("📨 Раздел «Мои обращения» находится в разработке.")
         return CHOOSING
     if text == BUTTON_NOTIFICATION_SETTINGS:
-        await update.message.reply_text("🔔 Настройки уведомлений находятся в разработке.")
-        return CHOOSING
+        return await show_address_preferences(update.message.reply_text, update.effective_user.id, "sound")
     if text == BUTTON_LANGUAGE:
         await update.message.reply_text("🌐 Выбор языка находится в разработке.")
         return CHOOSING
@@ -6264,7 +6382,7 @@ async def check_expired_sell_orders_job(context: ContextTypes.DEFAULT_TYPE) -> N
         logging.info("Заявка на продажу #%s истекла (60 мин) -> %s", oid, STATUS_EXPIRED)
         try:
             await context.bot.send_message(
-                chat_id=tg_id,
+                chat_id=tg_id, disable_notification=not account_preferences_call(preferences.notification_sound, tg_id),
                 text=(
                     f"⏳ Срок отправки криптовалюты (60 минут) по заявке <b>#{oid}</b> истёк.\n"
                     f"Статус заявки изменён на: <b>{STATUS_EXPIRED}</b>.\n\n"
@@ -6385,6 +6503,7 @@ def main() -> None:
                 CommandHandler("set_max_amount_swap", set_setting),
                 CommandHandler("set_min_amount_withdraw_rub", set_setting),
                 CommandHandler("set_support_contact", set_setting),
+                CallbackQueryHandler(address_preferences_callback, pattern=r"^prefs:(?:menu|(?:delete|favorites):[0-9]{1,18}|sound:[01])$"),
                 CallbackQueryHandler(cabinet_callback, pattern=r"^cab:"),
                 CallbackQueryHandler(context_callback, pattern=r"^ctx:"),
                 CallbackQueryHandler(swap_callback, pattern=r"^swap:\d+:[a-z0-9_]+$"),
@@ -6469,12 +6588,14 @@ def main() -> None:
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_WALLET_INPUT: [
+                CallbackQueryHandler(buy_address_callback, pattern=r"^buy_address:(?:favorites|manual|network|pick:[0-9]+)$"),
                 main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_WALLET_INPUT), pattern=r"^buy_(?:back|menu)$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND & ~filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_wallet_input),
                 MessageHandler(filters.Regex(f"^({BUTTON_BACK}|{BUTTON_BACK_TO_MENU})$"), buy_back),
             ],
             BUY_WALLET_CONFIRM: [
+                CallbackQueryHandler(buy_address_callback, pattern=r"^buy_address:(?:save|network)$"),
                 main_section_handler,
                 CallbackQueryHandler(exchange_navigation_callback("buy", BUY_WALLET_CONFIRM), pattern=r"^buy_(?:back|menu)$"),
                 CallbackQueryHandler(buy_wallet_confirm, pattern=r"^buy_wallet:"),

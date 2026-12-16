@@ -93,12 +93,15 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
         await bot.closed_order_search(self.update, self.context)
         self.assertIn(f"Заявка №{self.closed}", self.send.await_args.args[0])
 
-    def test_miniapp_closed_lookup_checks_signature_owner_and_status(self):
-        data = {"auth_date": str(int(time.time())), "user": json.dumps({"id": 101})}
+    def signed_headers(self, owner=101):
+        data = {"auth_date": str(int(time.time())), "user": json.dumps({"id": owner})}
         signature_data = chr(10).join(f"{key}={value}" for key, value in sorted(data.items()))
         secret = hmac.digest(b"WebAppData", os.environ["BOT_TOKEN"].encode(), "sha256")
         data["hash"] = hmac.digest(secret, signature_data.encode(), "sha256").hex()
-        headers = {"X-Telegram-Init-Data": urlencode(data)}
+        return {"X-Telegram-Init-Data": urlencode(data)}
+
+    def test_miniapp_closed_lookup_checks_signature_owner_and_status(self):
+        headers = self.signed_headers()
         client = TestClient(miniapp_server.app)
         self.assertEqual(client.get("/api/my_orders").status_code, 401)
         for number, expected in ((self.active, []), (self.foreign, []), (self.closed, [self.closed])):
@@ -108,3 +111,62 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([row["id"] for row in response.json()["orders"]], expected)
         self.assertEqual(client.get("/api/my_orders", params={"order_id": self.active},
                                     headers=headers).status_code, 400)
+
+    def test_shared_favorites_and_notification_settings(self):
+        import account_preferences as preferences
+
+        client = TestClient(miniapp_server.app)
+        url = "/api/account/preferences"
+        owner = self.signed_headers()
+        stranger = self.signed_headers(202)
+        saved = client.post(url, headers=owner, json={
+            "action": "add", "asset": "USDT", "network": "TRC20",
+            "address": "TQKoDq5aCrWAciiNtete5pDYVN38i4qFN1",
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        favorite = saved.json()["favorites"][0]
+        self.assertEqual(bot.account_preferences_call(preferences.favorite_addresses, 101, "USDT", "TRC20"),
+                         [favorite])
+        self.assertEqual(client.post(url, headers=owner, json={
+            "action": "list", "asset": "BTC", "network": "Bitcoin",
+        }).json()["favorites"], [])
+        self.assertEqual(client.post(url, headers=stranger, json={
+            "action": "delete", "favorite_id": favorite["id"],
+        }).json()["favorites"], [])
+        self.assertEqual(client.post(url, headers=owner, json={"action": "list"}).json()["favorites"], [favorite])
+        client.post(url, headers=owner, json={"action": "sound", "sound": False})
+        self.assertFalse(bot.account_preferences_call(preferences.notification_sound, 101))
+        self.assertTrue(bot.account_preferences_call(preferences.notification_sound, 202))
+
+    def test_miniapp_swap_saved_address_stays_at_confirmation(self):
+        from miniapp_swap import init_sessions
+        from swap_test_adapter import DESTINATION, ROUTE
+
+        with bot.get_conn() as conn:
+            init_sessions(conn)
+        client = TestClient(miniapp_server.app)
+        headers = self.signed_headers()
+        favorite = client.post("/api/account/preferences", headers=headers, json={
+            "action": "add", "asset": ROUTE.target, "network": ROUTE.target_network, "address": DESTINATION,
+        }).json()["favorites"][0]
+        screen = {"revision": ""}
+
+        def step(action, value=""):
+            nonlocal screen
+            response = client.post("/api/swap/step", headers=headers, json={
+                "action": action, "value": value, "revision": screen["revision"],
+            })
+            self.assertEqual(response.status_code, 200, response.text)
+            screen = response.json()
+
+        for action in ("open", "pick0", "pick0", "pick0", "pick0", "send"):
+            step(action)
+        step("enter", "10")
+        step("confirm")
+        self.assertEqual(screen["stage"], "address")
+        self.assertEqual(screen["favorites"], [favorite])
+        step("favorite", str(favorite["id"]))
+        self.assertEqual(screen["stage"], "verify")
+        self.assertIn(DESTINATION, screen["text"])
+        step("network")
+        self.assertEqual(screen["stage"], "route")

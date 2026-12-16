@@ -732,6 +732,8 @@
                     <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V6a2 2 0 0 1 2-2h12v3M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm16 5h-5a2 2 0 0 0 0 4h5"/></svg></span>
                     <span>Мой кошелёк</span>
                 </button>
+                <button type="button" class="detail-dismiss" onclick="openAccountPreferences('favorites')">Избранное</button>
+                <button type="button" class="detail-dismiss" onclick="openAccountPreferences('sound')">Настройки уведомлений</button>
                 <button type="button" class="detail-dismiss settings-link" onclick="showExchangeInfo()">
                     <span class="settings-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h6"/></svg></span>
                     <span>Условия обмена</span>
@@ -1223,6 +1225,55 @@
         }
 
         const reportingSales = new Set();
+
+        function showFavoritePicker(container, favorites, select) {
+            container.querySelector('.favorite-addresses')?.remove();
+            const list = document.createElement('div');
+            list.className = 'profile-list favorite-addresses';
+            for (const entry of favorites) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'detail-dismiss';
+                button.style.overflowWrap = 'anywhere';
+                button.textContent = entry.address;
+                button.onclick = () => select(entry);
+                list.append(button);
+            }
+            container.append(list);
+            list.firstElementChild?.focus();
+        }
+
+        async function openAccountPreferences(section, payload = {action:'list'}) {
+            const title = section === 'favorites' ? 'Избранное' : 'Настройки уведомлений';
+            try {
+                const {favorites, sound} = await saleRequest('/api/account/preferences', payload);
+                if (section === 'sound') {
+                    showDetails(title, [sound ? 'Звук уведомлений о статусе заявки включён.' :
+                                               'Звук уведомлений о статусе заявки выключен.'],
+                        sound ? 'Выключить звук' : 'Включить звук',
+                        () => openAccountPreferences('sound', {action:'sound', sound:!sound}));
+                    return;
+                }
+                showDetails(title, favorites.length ? [] : ['Сохранённых адресов нет. Добавить адрес можно при подтверждении адреса.']);
+                const body = document.getElementById('dialog-body');
+                for (const entry of favorites) {
+                    const row = document.createElement('div');
+                    row.className = 'profile-list';
+                    const address = document.createElement('p');
+                    address.textContent = [entry.asset, entry.network, entry.address].join(' · ');
+                    address.style.overflowWrap = 'anywhere';
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'detail-dismiss';
+                    remove.textContent = 'Удалить адрес';
+                    remove.onclick = () => openAccountPreferences('favorites', {action:'delete', favorite_id:entry.id});
+                    row.append(address, remove);
+                    body.append(row);
+                }
+            } catch (error) {
+                showDetails(title, [error.message]);
+            }
+        }
 
         async function saleRequest(path, payload) {
             const headers = { 'X-Telegram-Init-Data': tg.initData || '' };
@@ -1787,8 +1838,8 @@
     </script>
     <audio id="welcome-voice" src="/static/welcome-voice.mp3" preload="none" hidden></audio>
 
-<script src="/static/exchange-wizard.js?v=rate-actions-1"></script>
-<script src="/static/swap-wizard.js?v=tx-hash-64"></script>
-<script src="/static/language.js?v=tx-hash-64"></script>
+<script src="/static/exchange-wizard.js?v=favorites-1"></script>
+<script src="/static/swap-wizard.js?v=favorites-1"></script>
+<script src="/static/language.js?v=favorites-1"></script>
 </body>
 </html>

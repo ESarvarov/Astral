@@ -382,6 +382,38 @@ function exchangeWizard(mode) {
         body.append(list);
     }
 
+    function addressButton(label, action) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'detail-dismiss';
+        button.textContent = label;
+        button.onclick = action;
+        body.append(button);
+        return button;
+    }
+
+    function changeAddressNetwork() {
+        draft.wallet = '';
+        quote = null;
+        step = 0;
+        render();
+        body.querySelector('.buy-network-pill, .asset-picker summary')?.focus();
+    }
+
+    async function showBuyFavorites(asset, network) {
+        try {
+            const {favorites} = await saleRequest('/api/account/preferences', {action:'list', asset, network});
+            if (step !== 4 || draft.currency !== asset || draft.network !== network || !favorites.length) return;
+            addressButton('⭐ Выбрать из избранного', () => showFavoritePicker(body, favorites, favorite => {
+                if (step !== 4 || draft.currency !== asset || draft.network !== network || busy) return;
+                draft.wallet = favorite.address;
+                void advance();
+            }));
+        } catch {
+            // Manual address input remains available when the favorites request fails.
+        }
+    }
+
     function render() {
         body.replaceChildren();
         note.textContent = '';
@@ -409,6 +441,8 @@ function exchangeWizard(mode) {
                 return;
             }
             field('Адрес кошелька · ' + draft.network, 'wallet', null, 'Вставьте адрес получения');
+            addressButton('Изменить сеть', changeAddressNetwork);
+            void showBuyFavorites(draft.currency, draft.network);
             next.textContent = 'Проверить адрес';
         } else {
             const format = (n, digits) => n.toLocaleString('ru-RU', {maximumSignificantDigits: digits});
@@ -424,6 +458,21 @@ function exchangeWizard(mode) {
             rows.push(['Сеть', draft.network]);
             if (step >= 5 && (!sell || draft.payment_method === 'card')) rows.push([sell ? 'Реквизиты' : 'Адрес', draft.wallet.trim()]);
             summary(rows);
+            if (!sell && step === 5) {
+                addressButton('Изменить сеть', changeAddressNetwork);
+                const save = addressButton('⭐ Сохранить в избранное', async () => {
+                    save.disabled = true;
+                    try {
+                        await saleRequest('/api/account/preferences', {
+                            action:'add', asset:draft.currency, network:draft.network, address:draft.wallet.trim(),
+                        });
+                        note.textContent = 'Адрес сохранён в избранном.';
+                    } catch (error) {
+                        note.textContent = error.message;
+                        save.disabled = false;
+                    }
+                });
+            }
             next.textContent = step === 3 ? 'Подтвердить расчёт' : step === 5 ? (sell ? 'Подтвердить реквизиты' : 'Подтвердить адрес') : 'Создать заявку';
         }
     }
